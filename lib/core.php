@@ -1,4 +1,5 @@
 <?php
+session_set_cookie_params(['httponly'=>true,'samesite'=>'Lax']); // Cookie nicht per Skript lesbar, nicht bei Cross-Site-POST gesendet
 session_start();
 define('DATA', __DIR__.'/../data');
 function db(){
@@ -22,13 +23,26 @@ function db(){
   CREATE TABLE IF NOT EXISTS alertq(id INTEGER PRIMARY KEY,ts INT,subject TEXT,text TEXT);
   CREATE TABLE IF NOT EXISTS thresholds(id INTEGER PRIMARY KEY,device_id INT DEFAULT 0,sensor_key TEXT,op TEXT DEFAULT '>',value REAL,duration INT DEFAULT 0,hyst REAL DEFAULT 0,enabled INT DEFAULT 1);
   CREATE TABLE IF NOT EXISTS tstate(rule_id INT,device_id INT,k TEXT,since INT,alerted INT,PRIMARY KEY(rule_id,device_id,k));
+  CREATE TABLE IF NOT EXISTS ifover(device_id INT,ifname TEXT,mbit REAL,PRIMARY KEY(device_id,ifname));
+  CREATE TABLE IF NOT EXISTS ifstate(device_id INT,idx INT,name TEXT,oper INT,seen_up INT DEFAULT 0,down_since INT DEFAULT 0,alerted INT DEFAULT 0,PRIMARY KEY(device_id,idx));
+  CREATE TABLE IF NOT EXISTS acks(pkey TEXT PRIMARY KEY,since INT,user TEXT,ts INT,note TEXT,dev INT,label TEXT);
+  CREATE TABLE IF NOT EXISTS reminded(pkey TEXT PRIMARY KEY,ts INT);
+  CREATE TABLE IF NOT EXISTS maps(id INTEGER PRIMARY KEY,name TEXT,parent_id INT DEFAULT 0,x INT DEFAULT 80,y INT DEFAULT 80);
+  CREATE TABLE IF NOT EXISTS user_maps(user_id INT,map_id INT,PRIMARY KEY(user_id,map_id));
+  CREATE TABLE IF NOT EXISTS recipients(id INTEGER PRIMARY KEY,name TEXT,email TEXT DEFAULT '',telegram TEXT DEFAULT '',whatsapp TEXT DEFAULT '',all_maps INT DEFAULT 1,maps TEXT DEFAULT '[]',events TEXT,enabled INT DEFAULT 1);
+  CREATE TABLE IF NOT EXISTS held(id INTEGER PRIMARY KEY,rid INT,ts INT,subject TEXT,text TEXT);
   CREATE INDEX IF NOT EXISTS h_idx ON history(device_id,ts);
   CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,ts INT,device_id INT,msg TEXT);");
   if(!$p->query("SELECT COUNT(*) FROM users")->fetchColumn()){ // Migration: bisheriges Admin-Passwort übernehmen
     $h=$p->query("SELECT v FROM settings WHERE k='admin_hash'")->fetchColumn();
     $p->prepare("INSERT INTO users(username,hash,role) VALUES('admin',?,'admin')")->execute([$h?:password_hash('admin',PASSWORD_DEFAULT)]);
   }
-  foreach(['fails INT DEFAULT 0','alerted INT DEFAULT 0','alert_off INT DEFAULT 0'] as $c){ try{ $p->exec("ALTER TABLE devices ADD COLUMN $c"); }catch(PDOException $e){} }
+  if((int)$p->query("PRAGMA user_version")->fetchColumn()<7){ // Schema-Migration (einmalig)
+    foreach(['devices'=>['fails INT DEFAULT 0','alerted INT DEFAULT 0','alert_off INT DEFAULT 0','map_id INT DEFAULT 1'],'users'=>['all_maps INT DEFAULT 1'],'alertq'=>['dev INT DEFAULT 0',"etype TEXT DEFAULT ''",'items TEXT','rid INT DEFAULT 0'],'recipients'=>['schedule TEXT','digest INT DEFAULT 0','channels TEXT'],'maps'=>['bg_ext TEXT','bg_w INT DEFAULT 0','bg_h INT DEFAULT 0','bg_ver INT DEFAULT 0','bg_opacity INT DEFAULT 100','bg_scale INT DEFAULT 100','bg_grid INT DEFAULT 1'],'thresholds'=>["kind TEXT DEFAULT 'sensor'","metric TEXT DEFAULT ''"],'interfaces'=>['speed REAL DEFAULT 0']] as $tb=>$cols)
+      foreach($cols as $c){ try{ $p->exec("ALTER TABLE $tb ADD COLUMN $c"); }catch(PDOException $e){} }
+    $p->exec("PRAGMA user_version=7");
+  }
+  if(!$p->query("SELECT COUNT(*) FROM maps")->fetchColumn()) $p->exec("INSERT INTO maps(id,name,parent_id,x,y) VALUES(1,'Hauptkarte',0,0,0)");
   return $p;
 }
 function setting($k,$v=null){
@@ -76,6 +90,11 @@ function poll_device($d){
       $hc=true; $in=snmp_walk($d,'1.3.6.1.2.1.31.1.1.1.6'); $out=snmp_walk($d,'1.3.6.1.2.1.31.1.1.1.10');
       if(!$in){ $hc=false; $in=snmp_walk($d,'1.3.6.1.2.1.2.2.1.10'); $out=snmp_walk($d,'1.3.6.1.2.1.2.2.1.16'); }
       poll_sensors($d);
+      $hs=snmp_walk($d,'1.3.6.1.2.1.31.1.1.1.15'); $sp=snmp_walk($d,'1.3.6.1.2.1.2.2.1.5'); // Leitungsgeschwindigkeit
+      $ov=q("SELECT ifname,mbit FROM ifover WHERE device_id=?",[$d['id']])->fetchAll(PDO::FETCH_KEY_PAIR);
+      $mets=q("SELECT DISTINCT metric FROM thresholds WHERE enabled=1 AND kind='if' AND (device_id=? OR device_id=0)",[$d['id']])->fetchAll(PDO::FETCH_COLUMN);
+      $dr=q("SELECT * FROM thresholds WHERE enabled=1 AND kind='ifdown' AND (device_id=? OR device_id=0) ORDER BY device_id DESC,(metric='skip') DESC",[$d['id']])->fetchAll(PDO::FETCH_ASSOC);
+      $op=$dr?snmp_walk($d,'1.3.6.1.2.1.2.2.1.8'):[]; $ad=$dr?snmp_walk($d,'1.3.6.1.2.1.2.2.1.7'):[]; // ifOperStatus / ifAdminStatus
       $t=microtime(true); $n=0;
       foreach($names as $i=>$nm){
         if(!isset($in[$i])||++$n>48) continue;
@@ -86,7 +105,11 @@ function poll_device($d){
           $di=$in[$i]-$p['in_oct']; if($di<0)$di+=$wrap; $do=($out[$i]??0)-$p['out_oct']; if($do<0)$do+=$wrap;
           $ib=$di*8/$dt; $ob=$do*8/$dt;
         }
-        q("REPLACE INTO interfaces VALUES(?,?,?,?,?,?,?,?)",[$d['id'],$i,$nm,$in[$i],$out[$i]??0,$ib,$ob,$t]);
+        $det=(float)($hs[$i]??0)>0?(float)$hs[$i]*1e6:(float)($sp[$i]??0); $eff=isset($ov[$nm])?$ov[$nm]*1e6:$det;
+        q("REPLACE INTO interfaces(device_id,idx,name,in_oct,out_oct,in_bps,out_bps,ts,speed) VALUES(?,?,?,?,?,?,?,?,?)",[$d['id'],$i,$nm,$in[$i],$out[$i]??0,$ib,$ob,$t,$det]);
+        if($p&&$mets) foreach($mets as $mt){ $val=if_metric($mt,$ib,$ob,$eff); $lb=if_label($mt);
+          if($val!==null) check_thresholds($d['id'],"if:$i:$mt",$nm.': '.$lb[0],$val,$lb[1],time(),'if',$mt); }
+        if($dr&&isset($op[$i])) check_if_status($d,$i,$nm,if_int($op[$i]),isset($ad[$i])?if_int($ad[$i]):1,time(),$dr);
       }
     }
   }
@@ -95,9 +118,9 @@ function poll_device($d){
   if($d['last_poll'] && (int)$d['status']!==($up?1:0)) q("INSERT INTO events(ts,device_id,msg) VALUES(?,?,?)",[$now,$d['id'],$d['name'].($up?' ist wieder erreichbar':' ist ausgefallen')]);
   $fails=$up?0:(int)$d['fails']+1; $al=(int)$d['alerted']; $ac=alert_cfg(); $mute=(int)$d['alert_off'];
   if(!$up && !$al && $fails>=max(1,(int)$ac['after'])){ $al=1;
-    if(!$mute&&!empty($ac['events']['down'])) notify('🔴 AUSFALL: '.$d['name'],$d['name'].' ('.$d['ip'].') antwortet nicht mehr'.($d['last_seen']?' (letzte Antwort: '.date('d.m.Y H:i',$d['last_seen']).')':'').'.'); }
+    if(!$mute&&!empty($ac['events']['down'])) notify('🔴 AUSFALL: '.$d['name'],$d['name'].' ('.$d['ip'].') antwortet nicht mehr'.($d['last_seen']?' (letzte Antwort: '.date('d.m.Y H:i',$d['last_seen']).')':'').'.',$d['id'],'down'); }
   elseif($up && $al){ $al=0;
-    if(!$mute&&!empty($ac['events']['up'])) notify('🟢 WIEDER ERREICHBAR: '.$d['name'],$d['name'].' ('.$d['ip'].') ist wieder erreichbar'.($d['last_seen']?'. Ausfalldauer ca. '.fmt_dur($now-$d['last_seen']).'.':'.')); }
+    if(!$mute&&!empty($ac['events']['up'])) notify('🟢 WIEDER ERREICHBAR: '.$d['name'],$d['name'].' ('.$d['ip'].') ist wieder erreichbar'.($d['last_seen']?'. Ausfalldauer ca. '.fmt_dur($now-$d['last_seen']).'.':'.'),$d['id'],'up'); }
   q("UPDATE devices SET fails=?,alerted=? WHERE id=?",[$fails,$al,$d['id']]);
   if(rand(1,100)==1){ q("DELETE FROM history WHERE ts<?",[$now-7*86400]); q("DELETE FROM events WHERE ts<?",[$now-30*86400]); q("DELETE FROM shist WHERE ts<?",[$now-7*86400]); q("DELETE FROM audit WHERE ts<?",[$now-180*86400]); }
   q("UPDATE devices SET status=?,ping_ms=?,sw_version=?,descr=?,last_poll=?,last_seen=CASE WHEN ?=1 THEN ? ELSE last_seen END WHERE id=?",
@@ -109,6 +132,7 @@ function poll_stale($max=10){
   foreach(q("SELECT * FROM devices WHERE last_poll<? ORDER BY last_poll",[time()-$iv])->fetchAll(PDO::FETCH_ASSOC) as $d){
     poll_device($d); if(time()-$start>$max) break;
   }
+  remind_check(); release_held();
   flock($lock,LOCK_UN);
 }
 function ssh_exec($d,$cmd){
@@ -171,7 +195,7 @@ function audit($msg,$u=null){ q("INSERT INTO audit(ts,user,msg) VALUES(?,?,?)",[
 
 // ================= Alarmierung =================
 function alert_cfg(){
-  $d=['events'=>['down'=>1,'up'=>1,'trap'=>1,'sensor'=>1],'after'=>2,'trap_filter'=>'',
+  $d=['events'=>['down'=>1,'up'=>1,'trap'=>1,'sensor'=>1,'ifdown'=>1,'ack'=>1],'remind'=>0,'default_all'=>1,'tz'=>'Europe/Vienna','after'=>2,'trap_filter'=>'',
     'email'=>['on'=>0,'host'=>'','port'=>587,'sec'=>'tls','user'=>'','pass'=>'','from'=>'','to'=>''],
     'telegram'=>['on'=>0,'token'=>'','chat'=>''],
     'whatsapp'=>['on'=>0,'provider'=>'callmebot','phone'=>'','apikey'=>'','sid'=>'','token'=>'','from'=>'+14155238886']];
@@ -226,34 +250,128 @@ function send_email($c,$subj,$body){
   if(!$e){ fwrite($fp,"From: $from\r\nTo: ".implode(', ',$to)."\r\nSubject: $sj\r\nDate: ".date('r')."\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n".chunk_split(base64_encode($body))."\r\n.\r\n"); $e=$x(null,'250'); }
   @fwrite($fp,"QUIT\r\n"); fclose($fp); return $e;
 }
-function send_all($s,$t){
-  $c=alert_cfg(); $r=[]; $full=$s."\n".$t;
-  if(!empty($c['email']['on'])) $r['E-Mail']=send_email($c['email'],$s,$t);
-  if(!empty($c['telegram']['on'])) $r['Telegram']=send_telegram($c['telegram'],$full);
-  if(!empty($c['whatsapp']['on'])) $r['WhatsApp']=send_whatsapp($c['whatsapp'],$full);
+// ---- Bereitschaftszeiten (Ruhezeiten) und empfängerspezifische Zugangsdaten ----
+function app_tz(){ $c=json_decode(setting('alerts')?:'{}',true)?:[]; $t=$c['tz']??''; return ($t!==''&&in_array($t,timezone_identifiers_list()))?$t:'Europe/Vienna'; }
+function now_ts(){ return $GLOBALS['now_override']??time(); } // Testhaken
+// Liefert null (keine Einschränkung), 'critical' (nur kritische) oder 'none' (keine Meldungen); die strengste passende Regel gilt
+function quiet_mode($s,$now=null){
+  if(empty($s['rules'])) return null; $now=$now??now_ts(); $mode=null;
+  $dow=(int)date('N',$now); $prev=$dow==1?7:$dow-1; $min=(int)date('G',$now)*60+(int)date('i',$now);
+  foreach($s['rules'] as $r){
+    [$fh,$fm]=array_map('intval',explode(':',$r['from'])); [$th,$tm]=array_map('intval',explode(':',$r['to']));
+    $f=$fh*60+$fm; $t=$th*60+$tm; $days=array_map('intval',$r['days']);
+    if($f<$t) $hit=in_array($dow,$days,true)&&$min>=$f&&$min<$t;
+    elseif($f>$t) $hit=(in_array($dow,$days,true)&&$min>=$f)||(in_array($prev,$days,true)&&$min<$t); // über Mitternacht
+    else $hit=in_array($dow,$days,true); // von = bis: ganztägig
+    if($hit){ if(($r['mode']??'')==='none') $mode='none'; elseif($mode===null) $mode='critical'; }
+  }
+  return $mode;
+}
+function is_critical($et){ return in_array($et,['down','ifdown'],true); }
+function has_own($key,$o){
+  if($key==='email') return trim((string)($o['host']??''))!=='';
+  if($key==='telegram') return trim((string)($o['token']??''))!=='';
+  return trim((string)($o['apikey']??''))!==''||(trim((string)($o['sid']??''))!==''&&trim((string)($o['token']??''))!=='');
+}
+function chan_cfg($cfg,$key,$over){ // allgemeine Zugangsdaten, überschrieben durch die des Empfängers; eigener Zugang aktiviert den Kanal für ihn
+  $c=$cfg[$key]; foreach((array)$over as $k=>$v) if($v!==''&&$v!==null) $c[$k]=$v;
+  $c['on']=!empty($cfg[$key]['on'])||has_own($key,(array)$over); return $c;
+}
+function send_dest($cfg,$d,$subject,$text,$silent=true){ // sendet an die Zieladressen $d (optional $d['over'][kanal] = eigene Zugangsdaten)
+  $r=[];
+  foreach([['E-Mail','email','to'],['Telegram','telegram','chat'],['WhatsApp','whatsapp','phone']] as [$label,$key,$field]){
+    $dest=trim((string)($d[$key]??'')); $cc=chan_cfg($cfg,$key,$d['over'][$key]??[]);
+    if($dest===''){ if(!$silent&&!empty($cc['on'])) $r[$label]='Keine Zieladresse eingetragen'; continue; }
+    if(empty($cc['on'])){ if(!$silent) $r[$label]='Kanal ist unter „Alarme“ nicht aktiviert (und keine eigenen Zugangsdaten hinterlegt)'; continue; }
+    $c=array_replace($cc,[$field=>$dest]);
+    $r[$label]=$key==='email'?send_email($c,$subject,$text):($key==='telegram'?send_telegram($c,$subject."\n".$text):send_whatsapp($c,$subject."\n".$text));
+  }
   return $r;
 }
-function notify($s,$t){ q("INSERT INTO alertq(ts,subject,text) VALUES(?,?,?)",[time(),$s,$t]); }
-function flush_alerts(){ // sendet wartende Alarme (nach der Antwort an den Browser, damit nichts blockiert)
+function send_all($s,$t){ $c=alert_cfg(); return send_dest($c,['email'=>$c['email']['to'],'telegram'=>$c['telegram']['chat'],'whatsapp'=>$c['whatsapp']['phone']],$s,$t,false); }
+function dev_map_id($id){ static $c=[]; $id=(int)$id; if(!isset($c[$id])) $c[$id]=(int)q("SELECT map_id FROM devices WHERE id=?",[$id])->fetchColumn(); return $c[$id]; }
+function recipients_all($cfg){
+  $o=[]; if(!empty($cfg['default_all'])) $o[]=['id'=>0,'name'=>'Standard','email'=>$cfg['email']['to'],'telegram'=>$cfg['telegram']['chat'],'whatsapp'=>$cfg['whatsapp']['phone'],'scope'=>null,'events'=>null,'schedule'=>null,'digest'=>0,'over'=>[],'ovh'=>[]];
+  foreach(q("SELECT * FROM recipients WHERE enabled=1 ORDER BY name")->fetchAll(PDO::FETCH_ASSOC) as $r){
+    $ov=json_decode($r['channels']?:'{}',true)?:[]; $ovh=[]; foreach(['email','telegram','whatsapp'] as $k) $ovh[$k]=empty($ov[$k])?'':md5(json_encode($ov[$k])); // ohne eigene Zugangsdaten einheitlich ''
+    $o[]=['id'=>(int)$r['id'],'name'=>$r['name'],'email'=>$r['email'],'telegram'=>$r['telegram'],'whatsapp'=>$r['whatsapp'],
+      'scope'=>$r['all_maps']?null:subtree_maps(json_decode($r['maps']?:'[]',true)?:[]),'events'=>json_decode($r['events']?:'null',true),
+      'schedule'=>json_decode($r['schedule']?:'null',true),'digest'=>(int)$r['digest'],'over'=>$ov,'ovh'=>$ovh];
+  }
+  return $o;
+}
+function r_in_scope($r,$dev){ if($r['scope']===null) return true; return $dev?in_array(dev_map_id($dev),$r['scope'],true):false; }
+function r_wants($r,$et){ return $r['events']===null||$et===''||$et==='test'||!empty($r['events'][$et]); }
+function notify($s,$t,$dev=0,$etype='',$items=null,$rid=0){
+  q("INSERT INTO alertq(ts,subject,text,dev,etype,items,rid) VALUES(?,?,?,?,?,?,?)",[time(),$s,$t,(int)$dev,$etype,$items?json_encode($items,JSON_UNESCAPED_UNICODE):null,(int)$rid]);
+}
+function build_msg($a,$it,$idx){
+  if(!$it) return [$a['subject'],$a['text']];
+  $ln=array_map(fn($i)=>$it['lines'][$i],$idx); $n=count($ln);
+  return [str_replace('{n}',$n,$a['subject']),
+    trim((($it['head']??'')!==''?str_replace('{n}',$n,$it['head'])."\n":'').implode("\n",array_map(fn($x)=>$x['l'],array_slice($ln,0,15))).($n>15?"\n… und ".($n-15).' weitere':'').(($it['foot']??'')!==''?"\n".$it['foot']:''))];
+}
+function flush_alerts(){ // Routing nach Karte/Ereignis, Ruhezeiten, eigene Zugangsdaten; jede Adresse erhält je Nachricht genau eine Mail
   if(!q("SELECT 1 FROM alertq LIMIT 1")->fetchColumn()) return;
   $l=fopen(DATA.'/alert.lock','c'); if(!flock($l,LOCK_EX|LOCK_NB)) return;
   ignore_user_abort(true); @set_time_limit(120);
+  $cfg=alert_cfg(); $rc=recipients_all($cfg);
   foreach(q("SELECT * FROM alertq ORDER BY id")->fetchAll(PDO::FETCH_ASSOC) as $a){
-    q("DELETE FROM alertq WHERE id=?",[$a['id']]); $ok=[]; $bad=[];
-    foreach(send_all($a['subject'],$a['text']) as $ch=>$e){ if($e) $bad[]="$ch: $e"; else $ok[]=$ch; }
-    audit('Alarm "'.$a['subject'].'"'.($ok?' gesendet via '.implode(', ',$ok):'').($bad?' – FEHLER '.implode(' | ',$bad):''),'system'); }
+    q("DELETE FROM alertq WHERE id=?",[$a['id']]);
+    $it=$a['items']?json_decode($a['items'],true):null; $et=(string)$a['etype']; $tg=[]; $held=0; $dropped=0;
+    foreach($rc as $r){
+      if((int)$a['rid']){ if($r['id']!==(int)$a['rid']) continue; $idx=[]; }          // Zusammenfassung: direkt an diesen Empfänger
+      else {
+        if(!r_wants($r,$et)) continue; $idx=[];
+        if($it){ foreach($it['lines'] as $i=>$x) if(r_in_scope($r,$x['d'])) $idx[]=$i; if(!$idx) continue; }
+        elseif(!r_in_scope($r,(int)$a['dev'])) continue;
+        $qm=quiet_mode($r['schedule']);
+        if($qm!==null&&$et!=='test'&&!($qm==='critical'&&is_critical($et))){      // Ruhezeit
+          if($r['digest']){ [$hs,$ht]=build_msg($a,$it,$idx); q("INSERT INTO held(rid,ts,subject,text) VALUES(?,?,?,?)",[$r['id'],time(),$hs,$ht]); $held++; } else $dropped++;
+          continue; }
+      }
+      foreach(['email','telegram','whatsapp'] as $k) foreach(array_filter(array_map('trim',explode(',',(string)$r[$k]))) as $addr){
+        $oh=$r['ovh'][$k]??''; $key="$k|$addr|$oh"; $tg[$key]['k']=$k; $tg[$key]['addr']=$addr; $tg[$key]['over']=$r['over'][$k]??[]; $tg[$key]['oh']=$oh; $tg[$key]['names'][$r['name']]=1;
+        foreach($idx as $i) $tg[$key]['ln'][$i]=1; }
+    }
+    $grp=[];
+    foreach($tg as $t){
+      $idx=array_keys($t['ln']??[]); sort($idx); [$subj,$text]=build_msg($a,$it,$idx);
+      $gk=$t['k'].'|'.md5($subj.$text).'|'.$t['oh'].($t['k']!=='telegram'?'|'.$t['addr']:'');
+      $grp[$gk]['k']=$t['k']; $grp[$gk]['over']=$t['over']; $grp[$gk]['subj']=$subj; $grp[$gk]['text']=$text; $grp[$gk]['addr'][]=$t['addr']; foreach($t['names'] as $nm=>$_) $grp[$gk]['names'][$nm]=1;
+    }
+    $ok=[]; $bad=[];
+    foreach($grp as $g) foreach(send_dest($cfg,[$g['k']=>implode(', ',$g['addr']),'over'=>[$g['k']=>$g['over']]],$g['subj'],$g['text'],true) as $ch=>$e){
+      $who=implode('/',array_keys($g['names'])); if($e) $bad[]="$who/$ch: $e"; else $ok[]="$who ($ch)"; }
+    audit('Alarm "'.str_replace('{n}','',$a['subject']).'"'.($ok?' → '.implode(', ',array_unique($ok)):'').($bad?' – FEHLER '.implode(' | ',$bad):'')
+      .($held?" – $held Empfänger in Ruhezeit (Zusammenfassung folgt)":'').($dropped?" – $dropped Empfänger in Ruhezeit (nicht zugestellt)":'')
+      .(!$ok&&!$bad&&!$held&&!$dropped?' – kein Empfänger/aktiver Kanal für diese Karte':''),'system');
+  }
   flock($l,LOCK_UN);
+}
+function release_held(){ // nach Ende der Ruhezeit: zurückgehaltene Meldungen als eine Zusammenfassung zustellen
+  q("DELETE FROM held WHERE ts<?",[now_ts()-3*86400]);
+  foreach(q("SELECT DISTINCT rid FROM held")->fetchAll(PDO::FETCH_COLUMN) as $rid){
+    $r=q("SELECT * FROM recipients WHERE id=? AND enabled=1",[$rid])->fetch(PDO::FETCH_ASSOC);
+    if(!$r||empty($r['digest'])){ q("DELETE FROM held WHERE rid=?",[$rid]); continue; }
+    if(quiet_mode(json_decode($r['schedule']?:'null',true))!==null) continue; // Ruhezeit läuft noch
+    $rows=q("SELECT * FROM held WHERE rid=? ORDER BY id",[$rid])->fetchAll(PDO::FETCH_ASSOC); $n=count($rows);
+    $ln=array_map(fn($h)=>'• '.date('d.m. H:i',$h['ts']).' '.$h['subject'].' – '.trim(strtok($h['text'],"\n")),array_slice($rows,0,40));
+    notify('🌙 ZUSAMMENFASSUNG: '.$n.' Meldung(en) während der Ruhezeit',implode("\n",$ln).($n>40?"\n… und ".($n-40).' weitere':''),0,'digest',null,$rid);
+    q("DELETE FROM held WHERE rid=?",[$rid]);
+  }
 }
 
 // ================= Sensor-Schwellwerte =================
-function check_thresholds($id,$k,$name,$v,$unit,$now){
-  $rules=q("SELECT * FROM thresholds WHERE enabled=1 AND (device_id=? OR device_id=0)",[$id])->fetchAll(PDO::FETCH_ASSOC);
+function check_thresholds($id,$k,$name,$v,$unit,$now,$kind='sensor',$metric=''){
+  $rules=q("SELECT * FROM thresholds WHERE enabled=1 AND COALESCE(kind,'sensor')=? AND (device_id=? OR device_id=0)",[$kind,$id])->fetchAll(PDO::FETCH_ASSOC);
   if(!$rules) return;
-  $own=[]; foreach($rules as $r) if((int)$r['device_id']===(int)$id) $own[]=$r['sensor_key'];
+  $own=[]; foreach($rules as $r) if((int)$r['device_id']===(int)$id) $own[]=$r['sensor_key'].'|'.($r['metric']??'');
   $dv=null; $ac=null;
   foreach($rules as $r){
-    if(!fnmatch($r['sensor_key'],$k)) continue;
-    if((int)$r['device_id']===0 && in_array($r['sensor_key'],$own,true)) continue; // Geräte-Regel überschreibt globale
+    if($kind==='if'){ if(($r['metric']??'')!==$metric||!fnmatch(strtolower($r['sensor_key']),strtolower($name))&&!fnmatch(strtolower($r['sensor_key']).': *',strtolower($name))) continue; }
+    elseif(!fnmatch($r['sensor_key'],$k)) continue;
+    if((int)$r['device_id']===0 && in_array($r['sensor_key'].'|'.($r['metric']??''),$own,true)) continue; // Geräte-Regel überschreibt globale
     $gt=$r['op']==='>'; $lim=(float)$r['value']; $h=(float)$r['hyst'];
     $breach=$gt?$v>$lim:$v<$lim; $clear=$gt?$v<=$lim-$h:$v>=$lim+$h;
     $s=q("SELECT * FROM tstate WHERE rule_id=? AND device_id=? AND k=?",[$r['id'],$id,$k])->fetch(PDO::FETCH_ASSOC)?:['since'=>0,'alerted'=>0];
@@ -273,7 +391,147 @@ function check_thresholds($id,$k,$name,$v,$unit,$now){
     if($msg){
       q("INSERT INTO events(ts,device_id,msg) VALUES(?,?,?)",[$now,$id,'Schwelle: '.$msg]);
       $ac=$ac??alert_cfg();
-      if(!$dv['alert_off'] && !empty($ac['events']['sensor'])) notify($subj,$msg);
+      if(!$dv['alert_off'] && !empty($ac['events']['sensor'])) notify($subj,$msg,$id,'sensor');
     }
   }
 }
+
+// ================= Interface-Schwellwerte =================
+function if_metric($m,$ib,$ob,$sp){
+  switch($m){
+    case 'util': return $sp>0?round(max($ib,$ob)/$sp*100,1):null;
+    case 'util_in': return $sp>0?round($ib/$sp*100,1):null;
+    case 'util_out': return $sp>0?round($ob/$sp*100,1):null;
+    case 'in_mbit': return round($ib/1e6,2);
+    case 'out_mbit': return round($ob/1e6,2);
+  } return null;
+}
+function if_label($m){ return ['util'=>['Auslastung','%'],'util_in'=>['Auslastung RX','%'],'util_out'=>['Auslastung TX','%'],'in_mbit'=>['RX','Mbit/s'],'out_mbit'=>['TX','Mbit/s']][$m]??[$m,'']; }
+function if_rows($id){ // Interfaces für das Hover-Fenster inkl. Auslastung und Alarmstatus
+  $ov=q("SELECT ifname,mbit FROM ifover WHERE device_id=?",[$id])->fetchAll(PDO::FETCH_KEY_PAIR);
+  $bad=q("SELECT DISTINCT k FROM tstate WHERE device_id=? AND alerted=1 AND k LIKE 'if:%'",[$id])->fetchAll(PDO::FETCH_COLUMN);
+  $o=[];
+  foreach(q("SELECT i.idx,i.name,i.in_bps,i.out_bps,i.speed,COALESCE(s.alerted,0) AS dn FROM interfaces i LEFT JOIN ifstate s ON s.device_id=i.device_id AND s.idx=i.idx WHERE i.device_id=? ORDER BY dn DESC,(i.in_bps+i.out_bps) DESC,i.idx LIMIT 12",[$id])->fetchAll(PDO::FETCH_ASSOC) as $r){
+    $sp=isset($ov[$r['name']])?$ov[$r['name']]*1e6:(float)$r['speed'];
+    $o[]=['name'=>$r['name'],'in_bps'=>$r['in_bps'],'out_bps'=>$r['out_bps'],'speed'=>$sp,
+      'util'=>$sp>0?round(max($r['in_bps'],$r['out_bps'])/$sp*100,1):null,
+      'down'=>(int)$r['dn'],'bad'=>count(array_filter($bad,fn($k)=>strpos($k,'if:'.$r['idx'].':')===0))>0?1:0];
+  }
+  return $o;
+}
+
+// ================= Interface-Ausfall (Status up -> down) =================
+function if_int($x){ return (int)preg_replace('/\D/','',(string)$x); }
+function check_if_status($d,$i,$nm,$oper,$admin,$now,$rules){
+  $dur=null; // erste passende Regel gewinnt (Geräteregeln vor globalen, "ausnehmen" vor "überwachen")
+  foreach($rules as $r) if(fnmatch(strtolower($r['sensor_key']),strtolower($nm))){ $dur=$r['metric']==='skip'?null:(int)$r['duration']; break; }
+  if($dur===null){ q("DELETE FROM ifstate WHERE device_id=? AND idx=?",[$d['id'],$i]); return; }
+  $s=q("SELECT * FROM ifstate WHERE device_id=? AND idx=?",[$d['id'],$i])->fetch(PDO::FETCH_ASSOC)?:['seen_up'=>0,'down_since'=>0,'alerted'=>0];
+  $seen=(int)$s['seen_up']; $ds=(int)$s['down_since']; $al=(int)$s['alerted']; $msg=$subj=null; $dn=$d['name'];
+  if($admin!==1){ $seen=0; $ds=0; $al=0; }                       // administrativ deaktiviert: kein Alarm
+  elseif($oper===1){ $seen=1;
+    if($al){ $al=0; $subj="🟢 INTERFACE WIEDER UP: $dn – $nm"; $msg="$dn: Interface $nm ist wieder aktiv. Ausfalldauer ca. ".fmt_dur(max(0,$now-$ds)).'.'; }
+    $ds=0; }
+  elseif(in_array($oper,[2,7],true) && $seen){                    // nur echter Wechsel von up auf down
+    if(!$ds) $ds=$now;
+    if(!$al && $now-$ds>=$dur){ $al=1; $subj="🔴 INTERFACE DOWN: $dn – $nm"; $msg="$dn: Interface $nm ist ausgefallen (Status down".($dur>0?', seit '.fmt_dur($now-$ds):'').').'; } }
+  q("REPLACE INTO ifstate(device_id,idx,name,oper,seen_up,down_since,alerted) VALUES(?,?,?,?,?,?,?)",[$d['id'],$i,$nm,$oper,$seen,$ds,$al]);
+  if($msg){
+    q("INSERT INTO events(ts,device_id,msg) VALUES(?,?,?)",[$now,$d['id'],'Interface: '.$msg]);
+    $ac=alert_cfg(); if(!$d['alert_off'] && !empty($ac['events']['ifdown'])) notify($subj,$msg,$d['id'],'ifdown');
+  }
+}
+
+// ================= Dashboard: aktuelle Probleme (mit Quittierung) =================
+function problems($full=true,$scope=null){
+  $now=time(); $it=[]; $dev=[]; $down=[]; $keep=[];
+  foreach(q("SELECT id,name,ip,status,last_seen,last_poll,alert_off,map_id FROM devices")->fetchAll(PDO::FETCH_ASSOC) as $d) $dev[$d['id']]=$d;
+  $add=function($sev,$type,$d,$text,$since,$ref) use(&$it,&$keep){
+    $k="$type|{$d['id']}|$ref"; $keep[$k]=1;
+    $it[]=['key'=>$k,'sev'=>$sev,'type'=>$type,'dev'=>(int)$d['id'],'name'=>$d['name'],'text'=>$text,'since'=>$since?:null,'mute'=>(int)$d['alert_off'],'map'=>(int)($d['map_id']??0)]; };
+  foreach($dev as $d) if(!$d['status']&&$d['last_poll']>0){ $down[$d['id']]=1; $add(2,'device',$d,'Gerät antwortet nicht ('.$d['ip'].')',(int)$d['last_seen'],''); }
+  // Schwellwerte (Sensoren/Interfaces); bei ausgefallenen Geräten ausgeblendet, Quittierungen bleiben erhalten
+  foreach(q("SELECT t.rule_id,t.device_id,t.k,t.since,r.op,r.value,COALESCE(r.kind,'sensor') AS kind FROM tstate t JOIN thresholds r ON r.id=t.rule_id WHERE t.alerted=1")->fetchAll(PDO::FETCH_ASSOC) as $t){
+    $d=$dev[$t['device_id']]??null; if(!$d) continue; $ref=$t['k'].'#'.$t['rule_id'];
+    if(isset($down[$d['id']])){ $keep["threshold|{$d['id']}|$ref"]=1; continue; } $txt=null;
+    if($t['kind']==='if' && preg_match('/^if:(\d+):(\w+)$/',$t['k'],$m)){
+      $r=q("SELECT name,in_bps,out_bps,speed FROM interfaces WHERE device_id=? AND idx=?",[$d['id'],$m[1]])->fetch(PDO::FETCH_ASSOC);
+      if($r){ $ov=q("SELECT mbit FROM ifover WHERE device_id=? AND ifname=?",[$d['id'],$r['name']])->fetchColumn(); $sp=$ov?$ov*1e6:(float)$r['speed'];
+        $v=if_metric($m[2],$r['in_bps'],$r['out_bps'],$sp); $lb=if_label($m[2]);
+        $txt='Interface '.$r['name'].': '.$lb[0].' '.$v.' '.$lb[1].' (Grenze '.$t['op'].' '.(float)$t['value'].' '.$lb[1].')'; }
+    } else { $s=q("SELECT name,v,unit FROM sensors WHERE device_id=? AND k=?",[$d['id'],$t['k']])->fetch(PDO::FETCH_ASSOC);
+      if($s) $txt=$s['name'].': '.$s['v'].' '.$s['unit'].' (Grenze '.$t['op'].' '.(float)$t['value'].' '.$s['unit'].')'; }
+    if($txt) $add(1,'threshold',$d,$txt,(int)$t['since'],$ref);
+  }
+  foreach(q("SELECT device_id,idx,name,down_since FROM ifstate WHERE alerted=1")->fetchAll(PDO::FETCH_ASSOC) as $f){
+    $d=$dev[$f['device_id']]??null; if(!$d) continue; $ref='if'.$f['idx'];
+    if(isset($down[$d['id']])){ $keep["ifdown|{$d['id']}|$ref"]=1; continue; }
+    $add(2,'ifdown',$d,'Interface '.$f['name'].' ist down',(int)$f['down_since'],$ref); }
+  foreach(q("SELECT id,ts,device_id,msg FROM events WHERE msg LIKE 'Trap:%' AND ts>? ORDER BY id DESC LIMIT 10",[$now-900])->fetchAll(PDO::FETCH_ASSOC) as $e){
+    preg_match('/^Trap: (.*?) – (.*)$/su',$e['msg'],$m); $d=$dev[$e['device_id']]??['id'=>0,'name'=>$m[1]??'unbekannt','alert_off'=>0];
+    $add(1,'trap',$d,'Trap: '.($m[2]??$e['msg']),(int)$e['ts'],(string)$e['id']); }
+  // Quittierungen zuordnen; erledigte Probleme räumen ihre Quittierung ab, ein neuer Vorfall (anderer Startzeitpunkt) muss neu quittiert werden
+  $am=[]; foreach(q("SELECT * FROM acks")->fetchAll(PDO::FETCH_ASSOC) as $a){ if(isset($keep[$a['pkey']])) $am[$a['pkey']]=$a; else q("DELETE FROM acks WHERE pkey=?",[$a['pkey']]); }
+  foreach($it as &$x){ $a=$am[$x['key']]??null;
+    $x['ack']=($a&&(int)$a['since']===(int)($x['since']??0))?['user'=>$a['user'],'ts'=>(int)$a['ts'],'note'=>$a['note']]:null; } unset($x);
+  if($scope!==null){ // Kartenrechte: nur Geräte der erlaubten Karten
+    $dev=array_filter($dev,fn($d)=>in_array((int)$d['map_id'],$scope,true)); $down=array_intersect_key($down,$dev);
+    $it=array_values(array_filter($it,fn($x)=>isset($dev[$x['dev']]))); }
+  usort($it,fn($a,$b)=>(($a['ack']?1:0)<=>($b['ack']?1:0))?:([$b['sev'],$b['since']??0]<=>[$a['sev'],$a['since']??0]));
+  $ad=[]; foreach($it as $x) if($x['dev']) $ad[$x['dev']][$x['ack']?'a':'u']=1;
+  $o=['items'=>$it,'now'=>$now,'ackdev'=>array_map('intval',array_keys(array_filter($ad,fn($v)=>isset($v['a'])&&!isset($v['u']))))];
+  if(!$full) return $o;
+  $o['stats']=['total'=>count($dev),'up'=>count(array_filter($dev,fn($d)=>$d['status'])),'down'=>count($down),
+    'muted'=>count(array_filter($dev,fn($d)=>$d['alert_off'])),'last_poll'=>(int)max(array_column($dev,'last_poll')?:[0])];
+  $ov=[]; foreach(q("SELECT device_id,ifname,mbit FROM ifover")->fetchAll(PDO::FETCH_ASSOC) as $r) $ov[$r['device_id']][$r['ifname']]=$r['mbit'];
+  $top=[]; foreach(q("SELECT i.device_id,i.name,i.in_bps,i.out_bps,i.speed,d.name AS dn FROM interfaces i JOIN devices d ON d.id=i.device_id WHERE d.status=1 AND (i.in_bps+i.out_bps)>0")->fetchAll(PDO::FETCH_ASSOC) as $r){ if($scope!==null&&!isset($dev[$r['device_id']])) continue;
+    $sp=isset($ov[$r['device_id']][$r['name']])?$ov[$r['device_id']][$r['name']]*1e6:(float)$r['speed'];
+    $top[]=['dev'=>(int)$r['device_id'],'dn'=>$r['dn'],'name'=>$r['name'],'in'=>(float)$r['in_bps'],'out'=>(float)$r['out_bps'],'util'=>$sp>0?round(max($r['in_bps'],$r['out_bps'])/$sp*100,1):null]; }
+  usort($top,fn($a,$b)=>[$b['util']??-1,$b['in']+$b['out']]<=>[$a['util']??-1,$a['in']+$a['out']]);
+  $o['top']=array_slice($top,0,6);
+  $o['events']=q("SELECT ts,msg FROM events".($scope!==null?" WHERE device_id IN (".implode(',',array_map('intval',array_keys($dev))?:[-1]).")":"")." ORDER BY id DESC LIMIT 8")->fetchAll(PDO::FETCH_ASSOC);
+  return $o;
+}
+// Erinnerung, solange kritische/Schwellwert-Probleme unquittiert sind
+function remind_check(){
+  $c=alert_cfg(); $n=(int)($c['remind']??0); $now=time();
+  if($n<=0){ q("DELETE FROM reminded"); return; }
+  if($now-(int)setting('remind_last')<30) return; setting('remind_last',(string)$now);
+  $items=array_filter(problems(false)['items'],fn($x)=>!$x['ack']&&!$x['mute']&&$x['type']!=='trap');
+  $have=q("SELECT pkey,ts FROM reminded")->fetchAll(PDO::FETCH_KEY_PAIR); $cur=[]; $due=[];
+  foreach($items as $x){ $k=$x['key']; $cur[$k]=1;
+    if(!isset($have[$k])) q("REPLACE INTO reminded(pkey,ts) VALUES(?,?)",[$k,$now]);
+    elseif($now-$have[$k]>=$n*60){ $due[]=$x; q("REPLACE INTO reminded(pkey,ts) VALUES(?,?)",[$k,$now]); } }
+  foreach($have as $k=>$t) if(!isset($cur[$k])) q("DELETE FROM reminded WHERE pkey=?",[$k]);
+  if($due){ $ln=array_map(fn($x)=>['d'=>(int)$x['dev'],'l'=>'• '.$x['name'].' – '.$x['text'].($x['since']?' (seit '.fmt_dur($now-$x['since']).')':'')],array_slice($due,0,60));
+    notify('⏰ ERINNERUNG: {n} unquittierte(s) Problem(e)','',0,'remind',['head'=>'','foot'=>'Bitte im Dashboard quittieren.','lines'=>$ln]); }
+}
+
+// ================= Karten / Untermaps =================
+function maps_status($items=null,$scope=null){ // Status je Karte inkl. aller Untermaps (nur offene = unquittierte Probleme färben)
+  $maps=q("SELECT id,name,parent_id,x,y,bg_ext,bg_w,bg_h,bg_ver,bg_opacity,bg_scale,bg_grid FROM maps ORDER BY parent_id,name")->fetchAll(PDO::FETCH_ASSOC);
+  $devs=q("SELECT id,map_id,status FROM devices")->fetchAll(PDO::FETCH_ASSOC);
+  if($scope!==null){ $maps=array_values(array_filter($maps,fn($m)=>in_array((int)$m['id'],$scope,true))); $devs=array_values(array_filter($devs,fn($d)=>in_array((int)$d['map_id'],$scope,true))); }
+  $ids=array_column($maps,'id','id'); $items=$items??problems(false,$scope)['items']; $dm=[]; $by=[];
+  foreach($devs as $d) $dm[$d['id']]=(int)$d['map_id'];
+  foreach($maps as $m) $by[$m['id']]=['id'=>(int)$m['id'],'name'=>$m['name'],'parent_id'=>isset($ids[$m['parent_id']])?(int)$m['parent_id']:0,'x'=>(int)$m['x'],'y'=>(int)$m['y'],'bg'=>$m['bg_ext']?['v'=>(int)$m['bg_ver'],'w'=>(int)$m['bg_w'],'h'=>(int)$m['bg_h'],'opacity'=>(int)$m['bg_opacity'],'scale'=>(int)$m['bg_scale'],'grid'=>(int)$m['bg_grid']]:null,'total'=>0,'up'=>0,'crit'=>0,'warn'=>0,'ack'=>0];
+  $anc=function($id) use(&$by){ $r=[]; $n=0; while(isset($by[$id])&&$n++<50){ $r[]=$id; $id=$by[$id]['parent_id']; } return $r; };
+  foreach($devs as $d) foreach($anc($dm[$d['id']]) as $a){ $by[$a]['total']++; if($d['status']) $by[$a]['up']++; }
+  foreach($items as $x){ if(!isset($dm[$x['dev']])) continue;
+    foreach($anc($dm[$x['dev']]) as $a){ if($x['ack']) $by[$a]['ack']++; elseif($x['sev']==2) $by[$a]['crit']++; else $by[$a]['warn']++; } }
+  foreach($by as &$m) $m['state']=$m['crit']?'crit':($m['warn']?'warn':($m['ack']?'ack':'ok')); unset($m);
+  return array_values($by);
+}
+
+// ================= Kartenrechte pro Benutzer =================
+// Liefert die erlaubten Karten-IDs (inkl. aller Untermaps der zugewiesenen Karten) oder null = alle Karten.
+function subtree_maps($roots){ // zugewiesene Karten + alle ihre Untermaps
+  $roots=array_map('intval',$roots); $par=q("SELECT id,parent_id FROM maps")->fetchAll(PDO::FETCH_KEY_PAIR); $ok=[];
+  foreach($par as $id=>$p){ $c=(int)$id; $n=0; while($c&&$n++<50){ if(in_array($c,$roots,true)){ $ok[]=(int)$id; break; } $c=(int)($par[$c]??0); } }
+  return $ok;
+}
+function allowed_maps($u){
+  if(($u['role']??'')==='admin'||!empty($u['all_maps'])||!isset($u['all_maps'])) return null;
+  return subtree_maps(q("SELECT map_id FROM user_maps WHERE user_id=?",[$u['id']])->fetchAll(PDO::FETCH_COLUMN));
+}
+@date_default_timezone_set(app_tz());
