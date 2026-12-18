@@ -1,204 +1,180 @@
-# NetMon – Netzwerküberwachung im The-Dude-Stil (PHP)
+# Fernwartung (Prototyp)
 
-## Voraussetzungen
-- PHP 8.0+ mit `pdo_sqlite`, `snmp` (php-snmp), optional `ssh2` (php-ssh2); alternativ `sshpass` + `ssh` auf dem Server
-- `ping` (iputils) auf dem Server
-- Schreibrechte auf `data/`
+Fernwartungssoftware für **Windows, Linux und Android**. Eine Person gibt ihr Gerät frei und bestätigt
+jede Verbindung selbst, eine zweite Person (Techniker) sieht den Bildschirm, steuert ihn, tauscht Dateien
+aus und chattet. Basis: eigener Prototyp, **Flutter/Dart** für die App, **Node.js** für den Server,
+**WebRTC** für die Verbindung (direkt per P2P, bei Bedarf über einen TURN-Relay).
 
-  Debian/Ubuntu: `apt install php php-sqlite3 php-snmp php-ssh2 iputils-ping`
+> **Ehrlicher Stand:** Der Server ist getestet (16 automatische Tests laufen durch). Auch der Start-Skript-Teil für Linux wurde mit simulierten Sitzungen geprüft. Die Flutter-App und
+> die Android-Teile konnten in meiner Umgebung **nicht kompiliert oder auf Geräten ausprobiert werden**
+> (kein Flutter/Android-SDK verfügbar). Der Code wurde sorgfältig gegen die flutter_webrtc-API geprüft,
+> aber rechne beim ersten Build mit kleineren Korrekturen. Das gilt besonders für den Windows-Dienst
+> (C++, nicht kompiliert), die Android-Teile und die Linux-Sitzungserkennung auf echten Desktops.
+> Siehe „Bekannte Grenzen“. **Den Dauerzugriff solltest du vor dem Einsatz auf Testgeräten prüfen**, weil
+> er sicherheitsrelevant ist.
 
-## Start
-- Testweise: `php -S 0.0.0.0:8080` im Ordner, dann http://SERVER:8080
-- Login: **admin / admin** (sofort unter ⚙ Einstellungen ändern!)
-- Optional Cron für Dauerabfrage ohne offenen Browser: `* * * * * php /pfad/netmon/poller.php`
+## Aufbau
 
-## Bedienung
-- **+ Gerät**: IP, SNMP-Community, SSH-Zugang eintragen. Geräte per Drag & Drop verschieben.
-- **Maus über Gerät**: Ping (live), Bandbreite pro Interface (SNMP), Softwareversion.
-- **Rechtsklick**: Jetzt abfragen, Ping, Skripte ausführen, Verbinden/Lösen, Bearbeiten, Löschen
-  + zusätzliche Features (aktivierbar unter ⚙ Einstellungen: HTTP/HTTPS/SSH/Winbox/IP kopieren/eigene URL-Einträge).
-- **Skripte**: unter ⚙ definieren (z.B. `/system resource print`), werden per SSH auf dem Gerät ausgeführt.
-- MikroTik: RouterOS-Version wird per SNMP-OID 1.3.6.1.4.1.14988.1.1.4.4.0 gelesen.
+```
+fernwartung/
+├─ server/     Signaling-Server (Node 22, keine Abhängigkeiten) + Tests
+├─ deploy/     docker-compose (Server + coturn), Caddyfile (TLS), .env.example
+├─ app/        Flutter-App (Host- und Viewer-Modus in einer App, plus Agent-Modus --agent)
+│  ├─ lib/                 Dart-Code
+│  └─ platform_files/      Android-Kotlin-Teile (werden per Skript eingespielt)
+└─ tools/
+   ├─ setup_app.py             erzeugt Plattform-Ordner, spielt Android-Teile + Manifest ein
+   ├─ windows_service/         Windows-Dienst (C++), build.bat, install_service.ps1
+   ├─ linux_service/           systemd-Dienst, Launcher, install_service.sh
+   └─ android_managed_setup.sh Device-Owner-Einrichtung per adb
+```
 
-## Sicherheit
-SSH-Passwörter liegen im Klartext in `data/netmon.db` – Ordner `data/` per Webserver sperren (.htaccess liegt bei; bei nginx manuell sperren), HTTPS nutzen.
+## So funktioniert es
 
-## Neu in Version 2
-- **Verlauf …** (Rechtsklick): Diagramme für Ping und Bandbreite (1 h / 24 h / 7 Tage), Daten werden 7 Tage gespeichert.
-- **🔔 Ereignisse**: Protokoll über Ausfälle und Wiederkehr von Geräten (30 Tage).
-- **🔍 Netzwerksuche**: Ping-Sweep eines /24-Netzes, liest per SNMP den Namen und fügt Geräte hinzu.
-- Fehlt `ping` auf dem Server, wird ersatzweise per TCP-Verbindung (Ports 80/443/22/8291/161) geprüft.
+1. Beide Geräte verbinden sich mit dem Server (WebSocket, `wss://`) und erhalten eine **9-stellige ID**.
+2. Das freigegebene Gerät zeigt zusätzlich eine **6-stellige Einmal-PIN**.
+3. Der Techniker gibt ID + PIN ein. Der Server leitet die Anfrage weiter.
+4. Am freigegebenen Gerät erscheint ein **Einwilligungsdialog** mit dem Namen des Technikers. Der Nutzer
+   wählt, was erlaubt ist: Ansehen (immer), Fernsteuerung, Dateien, Chat. Ohne „Zulassen“ fließt nichts.
+5. Danach handeln die Geräte per WebRTC eine Verbindung aus: Bildschirm als Video, drei Datenkanäle
+   (`control`, `files`, `chat`). Der Server sieht davon nichts mehr, alles ist DTLS-verschlüsselt.
+   Klappt P2P nicht (strenge NATs/Firewalls), nutzt ICE automatisch den TURN-Relay (coturn).
 
-## Neu in Version 3: SNMP-Traps und Sensoren
-**Sensoren** (Rechtsklick → *Sensoren …*, Werte auch im Hover-Fenster): CPU-Last (HOST-RESOURCES, Fallback UCD), RAM-Auslastung, Temperatur
-(MikroTik, ENTITY-SENSOR-MIB, LM-SENSORS) und **eigene Sensoren** per OID mit Einheit und Faktor (z.B. Faktor 0.1 für Zehntelgrad). Verlauf der letzten Stunde als Mini-Diagramm.
+### Sicherheitskonzept
 
-**SNMP-Traps** werden von `snmptrapd` (Paket `snmptrapd`/`snmp`) empfangen und an `traphandler.php` übergeben:
-1. `/etc/snmp/snmptrapd.conf`:
-   ```
-   authCommunity log,execute,net public
-   traphandle default /usr/bin/php /pfad/netmon/traphandler.php
-   ```
-2. Starten (Port 162, Datenbankzugriff mit Webserver-Benutzer):
-   `snmptrapd -f -Lo -u www-data -g www-data`  (oder als systemd-Dienst)
-3. Auf dem Gerät (MikroTik): `/snmp set trap-community=public trap-target=<NetMon-IP> trap-version=2 enabled=yes`
-   und unter `/snmp set trap-generators=...` bzw. Interfaces die gewünschten Traps aktivieren.
+- Zustimmung bei **jeder** Sitzung, PIN danach sofort erneuert, 5 falsche PINs = 60 s Sperre.
+- Nur eine Sitzung gleichzeitig; Dialog läuft nach 60 s als „abgelehnt“ ab.
+- Dauerhaft sichtbarer roter Hinweis „Sitzung aktiv“ mit Knopf **Sitzung beenden**. Auf Android zusätzlich
+  eine nicht wegwischbare Benachrichtigung mit „Beenden“.
+- Berechtigungen werden **auf dem freigegebenen Gerät** durchgesetzt, nicht nur in der Oberfläche des Technikers.
+- Dateien: jede eingehende Datei muss einzeln bestätigt werden; Dateinamen werden bereinigt (kein Pfad-
+  Ausbruch), Ziel ist der Ordner „Fernwartung“ im Download-Verzeichnis, Größenlimit 4 GiB.
+- Server: Rate-Limits, Nachrichtengröße begrenzt, Weiterleitung nur zwischen Geräten mit laufender Anfrage,
+  Absenderangabe wird serverseitig gesetzt (nicht fälschbar), Browser-Origin gesperrt.
+- TURN-Zugangsdaten sind zeitlich begrenzt (HMAC, Standard 1 h) und werden vom Server bei Bedarf erneuert.
+- **Dauerzugriff** (ohne Zustimmung pro Sitzung) gibt es nur, wenn der Besitzer ihn am Gerät selbst einrichtet,
+  siehe Abschnitt 4. Er lässt sich nicht aus der Ferne einschalten, und jede Sitzung bleibt sichtbar.
 
-Traps erscheinen unter 🔔 Ereignisse; das betroffene Gerät wird 5 Minuten **orange** markiert. linkUp/linkDown löst sofort eine neue Abfrage aus.
+> **Ausführliche Anleitungen:** [`docs/INSTALLATION.md`](docs/INSTALLATION.md) (Schritt für Schritt von der
+> Entwicklungsumgebung bis zum Dienst), [`docs/TESTANLEITUNG.md`](docs/TESTANLEITUNG.md) (automatische Tests,
+> Funktions-, Dauerzugriff- und Sicherheitstests mit Ergebnisprotokoll). Die Kurzfassung steht unten.
 
-## Neu in Version 4: Benutzer und Rechte
-| Rolle | Darf |
-|---|---|
-| **Betrachter** | Karte, Hover-Fenster, Verlauf, Sensoren und Ereignisse ansehen. Sieht keine Community-Strings, SSH-Daten oder Skriptbefehle. |
-| **Operator** | zusätzlich: Geräte abfragen, Skripte ausführen (nur die vom Admin angelegten), Geräte verschieben, Verbindungen ziehen/lösen |
-| **Administrator** | alles: Geräte anlegen/bearbeiten/löschen, Skripte definieren, Netzwerksuche, Einstellungen, Benutzerverwaltung, Audit-Log |
+## 1. Server aufbauen
 
-- Die Rechte werden **serverseitig** bei jeder Anfrage geprüft, das Ausblenden von Menüpunkten ist nur Komfort.
-- 👤 Benutzer (Admin): anlegen, Rolle ändern, Passwort zurücksetzen, löschen. Der letzte Administrator kann nicht gelöscht oder herabgestuft werden. Gelöschte Benutzer verlieren sofort den Zugriff.
-- Jeder Benutzer ändert sein eigenes Passwort über „Passwort ändern“ in der oberen Leiste (mind. 6 Zeichen).
-- 📜 Audit (Admin): Anmeldungen (auch fehlgeschlagene), Skriptausführungen, Geräte-, Benutzer- und Einstellungsänderungen, 180 Tage gespeichert.
-- **Update von Version 1–3:** Das bisherige Admin-Passwort wird automatisch als Benutzer `admin` übernommen. Bei Neuinstallation: admin / admin (rot markierte Warnung, bis das Passwort geändert ist).
+Voraussetzung: ein Server mit öffentlicher IP/Domain, Docker.
 
-## Neu in Version 5: Alarme (E-Mail, Telegram, WhatsApp)
-Einrichtung als Administrator über **🚨 Alarme** (Button „Speichern + Test“ sendet eine Testnachricht an alle aktiven Kanäle).
+```bash
+cd deploy
+cp .env.example .env          # TURN_SECRET (openssl rand -hex 32), TURN_REALM, TURN_URLS eintragen
+# turnserver.conf: bei NAT "external-ip=<öffentliche IP>" aktivieren
+docker compose up -d --build
+```
 
-**Auslöser:** Gerät fällt aus · Gerät wieder erreichbar (mit Ausfalldauer) · SNMP-Trap empfangen.
-- *Ausfall melden nach N Abfragen* (Standard 2) verhindert Fehlalarme bei kurzen Aussetzern; pro Ausfall kommt genau **ein** Alarm.
-- *Trap-Filter*: nur Traps mit bestimmten Begriffen (z.B. `linkDown, authenticationFailure`). Gleiche Traps innerhalb von 60 s lösen nur einen Alarm aus.
-- Rechtsklick → *Alarme stummschalten* (🔕) für einzelne Geräte, z.B. Wartung.
-- Gesendet wird nach der Antwort an den Browser bzw. im Cron-/Trap-Prozess; Erfolg und Fehler stehen im 📜 Audit-Log (Benutzer „system“).
+- Reverse-Proxy für TLS: `Caddyfile` (Domain anpassen), leitet `wss://domain/ws` an `127.0.0.1:8080`.
+- Firewall: TCP 80/443, UDP+TCP 3478, UDP 49160–49200 (TURN-Relay).
+- Ohne TURN funktioniert die Verbindung nur, wenn beide Seiten direkt erreichbar sind.
+- Lokal testen: `cd server && node server.js` (Port 8080), Tests: `node --test test.js`.
 
-**E-Mail:** eigener SMTP-Client (STARTTLS 587, SSL 465 oder unverschlüsselt 25, mit/ohne Login). Ohne SMTP-Server wird PHP `mail()` verwendet.
-**Telegram:** Bot bei @BotFather anlegen → Token eintragen; Chat-ID(s) z.B. über @userinfobot (Gruppen: Bot hinzufügen). Der Bot muss dem Chat vorher eine Nachricht von Dir erhalten haben (`/start`).
-**WhatsApp** (keine Gratis-Schnittstelle von Meta für Alarmtexte vorhanden), zwei Anbieter:
-- *CallMeBot* (kostenlos, privat): einmalig dem CallMeBot-Kontakt per WhatsApp eine Freischaltungsnachricht senden, den API-Key eintragen. Inoffizieller Dienst, nur für den eigenen Gebrauch.
-- *Twilio* (kostenpflichtig, stabil): Account-SID, Auth-Token, Absender. Im Twilio-Sandbox-Modus muss jeder Empfänger zuerst „join …“ senden; für den Produktivbetrieb sind von Meta freigegebene Vorlagen nötig.
+Konfiguration per Umgebungsvariable: `PORT`, `STUN_URLS`, `TURN_URLS`, `TURN_SECRET`, `TURN_TTL`,
+`TRUST_PROXY=1` (hinter Proxy), `MAX_CONNS_PER_IP`, `ALLOWED_ORIGINS`,
+`DEVICE_DB` (Datei für dauerhafte Geräte-IDs, im Docker-Setup das Volume `/data`), `NEW_IDS_PER_HOUR`.
 
-Voraussetzung: PHP `allow_url_fopen=On` (Standard) und ausgehende HTTPS-Verbindungen vom Server. Zugangsdaten liegen im Klartext in `data/netmon.db`.
+## 2. App bauen
 
-## Neu in Version 6: Sensor-Schwellwerte
-Administrator → **🌡 Schwellwerte** (oder im Sensoren-Fenster eines Geräts → *Schwellwerte …*).
-- Regel = Gerät (oder *Alle Geräte*) · Sensor · `>` / `<` · Grenzwert · **Dauer (min)** · **Hysterese**.
-- **Dauer:** Alarm erst, wenn die Grenze *durchgehend* so lange verletzt wird („CPU dauerhaft über 90 % für 5 min“); 0 = sofort. Fällt der Wert zwischendurch zurück, beginnt die Zeit neu.
-- **Hysterese:** Entwarnung erst, wenn der Wert die Grenze um diesen Betrag unterschreitet (verhindert Flackern um den Grenzwert).
-- **Sensornamen:** `cpu`, `mem`, `temp`, `ctemp`, `ent*` (ENTITY-Sensoren), `lm*` (Linux), `x<ID>` (eigene Sensoren), `*` = alle; Jokerzeichen `*` und `?` erlaubt.
-- Eine Regel für ein bestimmtes Gerät **ersetzt** die globale Regel mit gleichem Sensornamen.
-- *Standardregeln*: legt globale Vorschläge an (CPU/RAM > 90 % für 5 min, Temperaturen > 80 °C).
-- Bei Überschreitung: Alarm über alle aktiven Kanäle (Option „Sensor-Schwellwert überschritten“ unter 🚨 Alarme), Eintrag unter 🔔 Ereignisse, Gerät **orange** markiert, Wert im Hover-Fenster **rot mit ⚠**. Bei Entwarnung folgt eine zweite Nachricht mit der Dauer der Überschreitung. Stummgeschaltete Geräte (🔕) senden keine Nachricht, der Ereigniseintrag bleibt.
+Voraussetzung: Flutter ≥ 3.22 (`flutter doctor` ohne Fehler für die Zielplattform).
 
-## Neu in Version 7: Interface-Schwellwerte
-Administrator → **🌡 Schwellwerte → Interface-Regeln**.
-- **Messgrößen:** Auslastung in % der Leitungsgeschwindigkeit (max. aus RX/TX, nur RX oder nur TX) sowie Durchsatz in Mbit/s (RX, TX).
-- **Interface:** Name oder Muster, z.B. `ether1`, `ether*`, `sfp-*`, `*` (alle). Groß-/Kleinschreibung egal; Namen mit Leerzeichen oder `/` sind möglich.
-- **Dauer, Hysterese, Gerätevorrang** wie bei den Sensor-Regeln („Auslastung > 80 % für 10 min“; Entwarnung unter 75 %). Eine Regel für ein bestimmtes Gerät ersetzt die globale Regel mit gleichem Interface-Muster und gleicher Messgröße.
-- **Leitungsgeschwindigkeit:** wird per SNMP gelesen (ifHighSpeed/ifSpeed). Bei Internetleitungen an schnelleren Ports oder virtuellen Interfaces (Geschwindigkeit „unbekannt“) trägst du die tatsächliche Bandbreite unter *Leitungsgeschwindigkeit …* ein (in Mbit/s). Ohne bekannte Geschwindigkeit werden %-Regeln übersprungen, Mbit/s-Regeln funktionieren immer.
-- **Anzeige:** Im Hover-Fenster gibt es eine Spalte „Last“ mit der Auslastung; Interfaces mit aktivem Alarm erscheinen rot mit ⚠, das Gerät wird orange markiert. Alarme gehen über alle aktiven Kanäle, Entwarnung folgt automatisch.
-- *Standardregeln* legt zusätzlich „Auslastung > 80 % für 10 min“ für alle Geräte an.
-- Update von Version 1–6: Datenbank wird beim ersten Start automatisch migriert (Ordner `data/` behalten).
+```bash
+python3 tools/setup_app.py --org com.deinefirma   # flutter create + Android-Teile + Manifest
+cd app && flutter pub get
+```
 
-## Neu in Version 8: Einstellungsmenü und Interface-Ausfall
-**⚙ Einstellungen ▾** (nur Administrator) ist jetzt der zentrale Menüpunkt für alles Konfigurierbare:
-Allgemein (Kontextmenü-Features, eigene Einträge, Skripte, Abfrageintervall) · **Schwellwerte** (Sensoren, Interfaces, Interface-Ausfall) · Alarme · Leitungsgeschwindigkeit · Benutzer · Audit-Log.
-In der Symbolleiste bleiben nur „+ Gerät“, „🔍 Netzwerksuche“ und „🔔 Ereignisse“.
+Danach von Hand: in `app/android/app/build.gradle(.kts)` **`minSdk = 24`** setzen.
 
-**Interface-Ausfall (Status up → down)** – Einstellungen → Schwellwerte → Abschnitt „Interface-Ausfall“:
-- Überwacht wird `ifOperStatus` per SNMP. Gemeldet wird nur ein **echter Wechsel von up auf down**; Ports, die nie aktiv waren (unbenutzt), und **administrativ deaktivierte** Ports (`ifAdminStatus` ≠ up) lösen keinen Alarm aus.
-- Regeln: Gerät · Interface-Name/Muster (`ether*`, `sfp-*`, `*`) · Modus **überwachen / ausnehmen** · „Ausfall erst melden nach“ (Minuten; verhindert Alarme bei kurzem Flattern, Standardregel: 1 min) · aktiv. Geräteregeln gelten vor globalen, „ausnehmen“ vor „überwachen“ (z.B. Notebook- und Client-Ports ausnehmen).
-- Bei Ausfall: Alarm über alle aktiven Kanäle (Option „Interface fällt aus“ unter Alarme), Eintrag unter 🔔 Ereignisse, Gerät **orange**, im Hover-Fenster erscheint das Interface oben, rot mit ⛔ und „DOWN“. Wenn der Port wieder up ist, folgt eine Entwarnung mit der Ausfalldauer.
-- *Standardregeln* legt „alle Interfaces überwachen, Meldung nach 1 min“ an. Bei vielen Client-Ports besser mit gezielten Mustern (z.B. nur `sfp*`, `ether1`, `bridge*`) und „ausnehmen“ arbeiten.
-- Zusätzlich empfangene `linkDown`-Traps lösen (falls Traps aktiviert sind) eine eigene Meldung aus, Du kannst im Trap-Filter dafür einen anderen Begriff wählen, um Doppelmeldungen zu vermeiden.
+| Plattform | Befehl | Zusätzlich nötig |
+|---|---|---|
+| Windows (64-Bit) | `flutter build windows` | Visual Studio 2022 mit „Desktopentwicklung mit C++“ |
+| Linux | `flutter build linux` | `sudo apt install clang cmake ninja-build libgtk-3-dev libsecret-1-dev libjsoncpp-dev`; zum Freigeben/Steuern **X11** und `xdotool` |
+| Android | `flutter build apk` | Android SDK; zum Steuern Bedienungshilfe aktivieren (siehe unten) |
 
-## Neu in Version 9: Dashboard
-Umschalter oben links: **🗺 Karte** / **📊 Dashboard** (für alle Rollen, aktualisiert sich alle 5 Sekunden). Am Dashboard-Knopf steht die Anzahl der aktuellen Probleme (rot, wenn > 0).
-- **Kennzahlen:** Geräte online/gesamt · kritisch · Warnungen · Geräte mit stummgeschalteten Alarmen (🔕) · Alter der letzten Abfrage (zeigt auch, ob das Polling noch läuft).
-- **Aktuelle Probleme**, sortiert nach Schwere und Dauer: 🔴 *kritisch* = Gerät antwortet nicht, Interface down; 🟠 *Warnung* = Sensor-/Interface-Schwellwert überschritten (mit aktuellem Wert und Grenze), Traps der letzten 15 Minuten. Bei ausgefallenen Geräten werden deren Einzelmeldungen ausgeblendet, damit nur die Ursache erscheint. „Seit“ zeigt die Dauer des Problems.
-- **Klick auf eine Zeile** wechselt zur Karte, scrollt zum Gerät und lässt es aufblinken.
-- **Höchste Interface-Auslastung** (Top 6, mit Balken; Interfaces ohne bekannte Geschwindigkeit werden nach Durchsatz einsortiert) und **Letzte Ereignisse**.
-- Zusätzlich: Im Dunkelmodus sind Fensterüberschriften jetzt lesbar (vorher schwarz auf dunkel).
+Beim ersten Start unter **Einstellungen** die Server-Adresse (`wss://deine-domain/ws`) und deinen Namen eintragen.
 
-## Neu in Version 10: Probleme quittieren
-Im **📊 Dashboard** hat jedes Problem eine Spalte **Quittierung** (ab Rolle *Operator*; Betrachter sehen sie nur):
-- **Quittieren** → optionale Notiz (z.B. „Techniker unterwegs“) → das Problem zeigt danach **✔ Name · vor X min** samt Notiz, wird abgeblendet und rutscht nach unten. **Alle offenen quittieren** übernimmt alle auf einmal. Mit **✕** nimmt ein Operator/Admin die Quittierung zurück.
-- Auf der Karte erhält ein Gerät, dessen Probleme alle quittiert sind, ein **✔** am Namen. Der rote Zähler am Dashboard-Knopf und die Kacheln „Kritisch“/„Warnungen“ zählen nur **offene** Probleme; „Quittiert“ hat eine eigene Kachel.
-- Name, Zeit und Notiz stehen in 🔔 Ereignisse und im 📜 Audit-Log (auch das Zurücknehmen).
-- **Gilt pro Vorfall:** Ist das Problem behoben, verschwindet die Quittierung automatisch. Tritt es später erneut auf (neuer Startzeitpunkt), muss neu quittiert werden. Bei einem Geräteausfall bleiben Quittierungen der Einzelmeldungen (Schwellwerte, Interfaces) erhalten.
-- **Team-Info:** Optional (Einstellungen → Alarme → „Quittierung melden“, standardmäßig an) geht bei jeder Quittierung eine Nachricht über die aktiven Kanäle: „✔ QUITTIERT von otto – … Techniker unterwegs“. So wissen alle, dass sich jemand kümmert.
-- **Erinnerungen:** Einstellungen → Alarme → „Erinnerung alle N Minuten“ (0 = aus). Solange ein Geräteausfall, Interface-Ausfall oder eine Schwellwert-Überschreitung unquittiert ist, kommt alle N Minuten **eine** gebündelte Erinnerung. Quittierte Probleme, Traps und stummgeschaltete Geräte erinnern nicht. Die Erinnerung wird beim Abfragen ausgelöst (Browser offen oder Cron `poller.php`).
+## 3. Bedienung
 
-## Neu in Version 11: Mehrere Karten mit Untermaps
-- **Hierarchie:** Es gibt die *Hauptkarte* und beliebig tief verschachtelte **Untermaps** (z.B. Hauptkarte › Standort Wien › Serverraum). Jede Karte hat eigene Geräte und Verbindungslinien.
-- **Untermap-Symbol** (gestrichelte 🗂-Box) auf der übergeordneten Karte: **Doppelklick öffnet** die Karte, per Drag & Drop verschiebbar (ab Operator). Die Farbe fasst **alle Geräte der Untermap inklusive aller tieferen Ebenen** zusammen: 🔴 kritisch (Gerät/Interface down), 🟠 Warnung, grün = ok; sind alle Probleme quittiert, bleibt das Symbol grün mit ✔. Tooltip: „3/4 Geräte online, 1 kritisch“.
-- **Navigation (alle Rollen):** Breadcrumb („Hauptkarte › Wien › Serverraum“, anklickbar) und **🗂 Karten ▾** mit dem ganzen Baum samt Statusfarbe und Online-Zähler. Die zuletzt geöffnete Karte wird im Browser gemerkt.
-- **Verwalten (Administrator):** *Einstellungen → Karten verwalten …* (Baum, Öffnen, Umbenennen/Verschieben, Löschen) oder per **Rechtsklick auf eine freie Stelle**: *Gerät hier hinzufügen*, *Neue Untermap hier*, *Diese Karte umbenennen/verschieben*, *Diese Karte löschen*. Rechtsklick auf ein Untermap-Symbol: Öffnen, Umbenennen/Verschieben, Löschen.
-- **Geräte zuordnen:** Neue Geräte landen auf der aktuell geöffneten Karte (auch Treffer der Netzwerksuche). Verschieben: Rechtsklick auf das Gerät → *Auf Karte verschieben …* oder Feld **Karte** im Bearbeiten-Dialog.
-- **Löschen einer Karte:** Ihre Geräte und Untermaps wandern eine Ebene nach oben, nichts geht verloren. Die Hauptkarte ist nicht löschbar; Zyklen (Karte unter sich selbst) werden verhindert.
-- **Dashboard:** Die Problemliste zeigt unter dem Gerätenamen den Kartenpfad; ein Klick springt auf die richtige Karte und lässt das Gerät aufblinken.
-- **Hinweise:** Verbindungslinien werden nur gezeichnet, wenn beide Geräte auf derselben Karte liegen (Verbindungen über Kartengrenzen bleiben gespeichert, sind aber unsichtbar). Alle Benutzer sehen alle Karten.
-- **Update:** Bestehende Installationen bekommen automatisch die *Hauptkarte*; alle vorhandenen Geräte liegen dort (Ordner `data/` behalten).
+**Hilfe bekommen („Dieses Gerät freigeben“):** ID und PIN dem Techniker mitteilen (z. B. am Telefon).
+Anfrage prüfen, Berechtigungen wählen, „Zulassen“. Beenden jederzeit mit „Sitzung beenden“.
 
-## Neu in Version 12: Kartenrechte pro Benutzer
-Einstellungen → **Benutzer** → Knopf **🗂 alle / 🗂 n** in der Zeile eines Benutzers:
-- **Alle Karten** (Standard, auch künftige) oder **Nur ausgewählte Karten** per Häkchen im Kartenbaum. Eine zugewiesene Karte schließt **alle ihre Untermaps** ein.
-- Eingeschränkte Benutzer sehen **nur** die Geräte, Verbindungen, Probleme, Dashboard-Zahlen, Ereignisse, Verläufe und Sensoren dieser Karten. Die zugewiesenen Karten erscheinen für sie als **oberste Ebene** (der Breadcrumb beginnt dort; Karten darüber sind unsichtbar). Wer mehrere nicht verschachtelte Karten hat, sieht mehrere oberste Ebenen im Menü **🗂 Karten ▾**.
-- **Serverseitig erzwungen:** Abfragen, Skripte, Verschieben, Verbinden, Quittieren, Verlauf, Sensoren, Ereignisse und Dashboard prüfen jede Anfrage gegen die erlaubten Karten (Antwort „Kein Zugriff auf diese Karte“). Kenntnis einer Geräte-ID reicht nicht.
-- Administratoren sehen immer alles. Die Rolle (Betrachter/Operator) bestimmt weiterhin, **was** getan werden darf, die Kartenrechte bestimmen, **wo**.
-- Ohne zugewiesene Karte sieht ein eingeschränkter Benutzer nichts („⚠ Keine Karte zugewiesen“); beim Speichern gibt es dafür eine Rückfrage.
-- Löschen einer Karte entzieht ihre Zuweisungen; ihre Geräte wandern in die übergeordnete Karte und sind dann nur für Benutzer mit Zugriff auf diese sichtbar (sicherer Standard). Neue Benutzer starten mit „alle Karten“.
-- **Update:** Bestehende Benutzer bleiben uneingeschränkt (Ordner `data/` behalten).
-- **Hinweis:** Alarmnachrichten (E-Mail/Telegram/WhatsApp) und Erinnerungen gehen an die konfigurierten Empfänger und sind nicht pro Karte gefiltert; Einstellungen, Audit-Log und Benutzerverwaltung bleiben Administratoren vorbehalten.
+**Helfen („Mit einem Gerät verbinden“):** ID + PIN eingeben, auf Zustimmung warten. Mit der Maus/Tastatur
+steuern (Tastatursymbol schaltet das Senden von Tasten ab), Ordner-Symbol = Dateien, Sprechblase = Chat.
 
-## Neu in Version 13: Alarmnachrichten pro Karte und Empfänger
-*(ersetzt den Hinweis aus Version 12, dass Alarme nicht nach Karten gefiltert werden)*
+**Android als freigegebenes Gerät:** Beim Zulassen fragt Android nach der Bildschirmaufnahme. Für
+Fernsteuerung muss der Nutzer einmalig unter *Einstellungen → Bedienungshilfen → Fernwartung* den Dienst
+aktivieren (Android erlaubt das nicht per App). Die App zeigt dafür einen Knopf an.
 
-**Einstellungen → Alarm-Empfänger (pro Karte) …**
-- Jeder **Empfänger** hat Name, Kontaktwege (E-Mail, Telegram-Chat-ID, WhatsApp-Nummer; mehrere durch Komma), **Karten** (alle oder ausgewählte inklusive Untermaps), **Ereignisse** (Gerät fällt aus · wieder erreichbar · SNMP-Traps · Sensor-/Interface-Schwellwerte · Interface-Ausfall · Quittierungen · Erinnerungen) und einen Aktiv-Schalter. Empfänger müssen keine NetMon-Benutzer sein.
-- **Routing:** Jede Alarmnachricht kennt ihr Gerät. Sie geht an alle Empfänger, deren Karten dieses Gerät enthalten und die das Ereignis abonniert haben. Ein Ausfall im Serverraum (unter Wien) erreicht also „Techniker Wien“ und Empfänger mit „Alle Karten“, aber nicht „Techniker Graz“.
-- **Gebündelte Nachrichten** (Erinnerungen, Quittierungen) werden **je Empfänger auf seine Karten gekürzt** („2 Probleme“ für die Zentrale, „1 Problem“ für den Techniker mit nur seinem Gerät); Empfänger ohne betroffene Zeile erhalten nichts.
-- **Eine Adresse bekommt jede Meldung genau einmal**, auch wenn sie in mehreren Empfängern vorkommt (bei gebündelten Meldungen mit der Vereinigung ihrer Karten). E-Mails werden pro Adresse einzeln versendet; Empfänger sehen einander nicht.
-- Nachrichten ohne Gerät (Traps unbekannter Absender) erhalten nur Empfänger mit „Alle Karten“.
-- **Standard-Empfänger:** Die Zieladressen unter *Alarme* (E-Mail-, Telegram-, WhatsApp-Adresse) bleiben als Empfänger „Standard“ erhalten und bekommen weiterhin **alles** (Leitstelle). Wer ausschließlich nach Karten verteilen will, schaltet unter *Alarme* „Standard-Empfänger erhalten alle Alarme“ aus.
-- **Test**-Knopf je Empfänger (inkl. Standard) mit Ergebnis je Kanal; Fehlermeldung, wenn der Kanal unter *Alarme* noch nicht aktiviert ist.
-- Zugangsdaten der Kanäle (SMTP-Server, Telegram-Bot-Token, WhatsApp-Anbieter) bleiben zentral unter *Alarme*; Empfänger legen nur fest, **wer** was bekommt.
-- Das 📜 Audit-Log zeigt je Alarm, an wen er ging („→ Techniker Wien (E-Mail), Standard (E-Mail)“) bzw. „kein Empfänger/aktiver Kanal für diese Karte“.
-- **Update:** bestehende Installationen verhalten sich unverändert (Standard-Empfänger erhält alles), bis Empfänger angelegt werden (Ordner `data/` behalten).
+## 4. Dauerzugriff (unbeaufsichtigt)
 
-## Neu in Version 14: Bereitschaftszeiten und eigene Zugangsdaten pro Empfänger
-**Einstellungen → Alarm-Empfänger → Empfänger bearbeiten**
+**Einrichten (am Gerät selbst):** In „Gerät freigeben“ oben rechts das Schloss-Symbol öffnen. Dort:
+Passwort festlegen (mind. 12 Zeichen) und/oder Techniker koppeln, Rechte wählen (Ansehen, Steuern, Dateien, Chat;
+Dateien optional ohne Rückfrage), Dauerzugriff einschalten. Das Gerät bekommt dann eine **feste ID**.
 
-### Bereitschaft / Ruhezeiten
-- **Zeitfenster:** Wochentage (Mo–So) + von/bis + Verhalten: **nur kritische Meldungen** oder **keine Meldungen**. Beispiele: *Nachts 22–06 Uhr nur kritisch*, *Wochenende nur kritisch*, *Montag 12–13 Uhr stumm*. Per Schnellwahl-Knopf oder frei einstellbar; bis zu 10 Fenster je Empfänger.
-- **Kritisch** heißt: *Gerät fällt aus* und *Interface-Ausfall*. Alles andere (Wiederkehr, Schwellwerte, Traps, Quittierungen, Erinnerungen) gilt in einer Ruhezeit als nicht kritisch.
-- „Von“ = „Bis“ gilt **ganztägig**; Fenster **über Mitternacht** funktionieren (22:00–06:00 gilt auch für den Morgen des Folgetags); überlappen sich Fenster, gilt das **strengere**.
-- **Zusammenfassung:** Mit der Option „Zurückgehaltene Meldungen nach der Ruhezeit als eine Zusammenfassung senden“ bekommt der Empfänger nach Ende der Ruhezeit **eine** Nachricht („🌙 ZUSAMMENFASSUNG: 4 Meldung(en) während der Ruhezeit“ mit Uhrzeit je Meldung). Ohne die Option werden Meldungen in der Ruhezeit nicht nachgeholt. Zurückgehaltenes wird nach 3 Tagen verworfen.
-- Die Liste zeigt je Empfänger „🌙 n Zeitfenster – **jetzt: nur kritische**“ und wie viele Meldungen auf die Zusammenfassung warten. Das Audit-Log vermerkt, wer wegen Ruhezeit nicht (oder später) informiert wurde.
-- **Zeitzone** (Standard `Europe/Vienna`) unter *Einstellungen → Alarme → Zeitzone*; sie gilt für die Zeitfenster und alle Uhrzeiten in Alarmtexten. Der Standard-Empfänger kennt keine Zeitfenster: dafür einen eigenen Empfänger anlegen und „Standard-Empfänger erhalten alle Alarme“ ausschalten.
+**Anmeldung des Technikers:** In „Mit einem Gerät verbinden“ unter *Passwort* oder *Schlüssel* wählen.
+- *Passwort:* Challenge-Antwort (PBKDF2-HMAC-SHA256, 210 000 Runden, das Passwort selbst wird nie gesendet).
+- *Schlüssel:* Ed25519. Kopplung einmalig bei einer normalen Sitzung (PIN + Zustimmung): Im Dialog
+  „Für Dauerzugriff koppeln“ ankreuzen, nachdem dir der Techniker den **Fingerabdruck** seines Schlüssels
+  genannt hat (steht bei ihm unter Einstellungen). Danach meldet er sich per Signatur an.
 
-### Zugangsdaten der Kanäle: allgemein und pro Empfänger
-- **Allgemein** (wie bisher): *Einstellungen → Alarme* – SMTP-Server, Telegram-Bot-Token, WhatsApp-Anbieter/Schlüssel. Sie gelten für alle Empfänger.
-- **Speziell für einen Empfänger:** Im Bereich *„Eigene Zugangsdaten für diesen Empfänger“* lassen sich SMTP (Server, Port, Verschlüsselung, Benutzer, Passwort, Absender), **Telegram-Bot-Token** und **WhatsApp** (Anbieter, CallMeBot-API-Key, Twilio SID/Token/Absender) hinterlegen. Gefüllte Felder überschreiben die allgemeinen, **leere Felder verwenden die allgemeine Einstellung**.
-- Typische Fälle: eigener Telegram-Bot pro Team, **persönlicher CallMeBot-API-Key** (der Schlüssel gehört zu genau einer Rufnummer), Absender-/SMTP-Konto einer Außenstelle.
-- Mit eigenen Zugangsdaten ist der Kanal für diesen Empfänger **auch dann nutzbar, wenn er allgemein ausgeschaltet ist**. Der **Test**-Knopf verwendet die eigenen Zugangsdaten.
-- Zugangsdaten stehen wie alle anderen im Klartext in `data/netmon.db` und sind nur für Administratoren sichtbar.
-- **Update:** Bestehende Empfänger bleiben unverändert (keine Zeitfenster, allgemeine Zugangsdaten); Ordner `data/` behalten.
+**Schutzmaßnahmen (nicht abschaltbar):**
+- Einschalten, Ausschalten, Passwort und Kopplungen ändert nur der Besitzer in der App am Gerät.
+- Bei jeder Sitzung kommt das Agent-Fenster in den Vordergrund (Windows/Linux) mit rotem Banner
+  „Dauerzugriff-Sitzung“ und **Sitzung beenden**. Der Agent versteckt sich nie.
+- 5 Fehlversuche sperren den Dauerzugriff (5, 10, 20 … bis 60 Minuten).
+- Zugriffsprotokoll auf dem Gerät (Anmeldungen, Fehlversuche, Sperren, Sitzungsende), einsehbar in der App.
+- „Alles widerrufen“ löscht Passwort, Kopplungen und die feste ID.
 
-## Neu in Version 15: Hintergrundbild pro Karte (Lageplan / Gebäudegrundriss)
-**Einrichten (Administrator):** Rechtsklick auf eine freie Stelle der Karte → **Hintergrundbild der Karte …**, oder Rechtsklick auf ein Untermap-Symbol → *Hintergrundbild …*, oder *Einstellungen → Karten verwalten →* 🖼. Jede Karte (auch Untermaps) hat ihr eigenes Bild.
-- **Formate:** PNG, JPEG, GIF, WebP; bis **8 MB** und **8000 × 8000 Pixel** (36 Megapixel). SVG wird aus Sicherheitsgründen nicht angenommen. Der Dateiinhalt wird geprüft, nicht nur die Endung.
-- **Einstellungen:** *Deckkraft* (10–100 %), *Größe* (10–400 %; bei 100 % entspricht 1 Bildpixel 1 Kartenpixel) und *Raster ausblenden*. Die Regler wirken **sofort als Vorschau**; erst „Einstellungen speichern“ übernimmt sie für alle, „Schließen“ verwirft sie. Wird das Bild größer als die Arbeitsfläche (3000 × 2000), wächst die Fläche mit.
-- **Geräte platzieren:** Das Bild liegt als unterste Ebene hinter Geräten, Untermap-Symbolen und Linien. Geräte werden wie gewohnt per Drag & Drop auf den Plan gezogen (Einrasten auf 10 px).
-- **Ersetzen/Entfernen:** Neue Datei hochladen ersetzt das Bild (die Positionen der Geräte bleiben). *Bild entfernen* löscht die Datei. Wird eine Karte gelöscht, wird auch ihr Bild gelöscht.
-- **Sicherheit:** Die Bilder liegen in `data/maps/` (nicht öffentlich erreichbar) und werden nur über `mapbg.php` ausgeliefert – **nur für angemeldete Benutzer und nur für Karten, auf die sie Zugriff haben** (Kartenrechte). Upload und Änderung nur durch Administratoren; der Upload ist gegen Cross-Site-Formulare gesichert. Zusätzlich ist das Sitzungs-Cookie jetzt `HttpOnly` und `SameSite=Lax`.
-- **PHP-Upload-Limit:** Standard ist oft `upload_max_filesize = 2M` / `post_max_size = 8M`. Größere Pläne erzeugen die Meldung „Datei größer als das PHP-Limit …“; dann in der `php.ini` erhöhen (z.B. `upload_max_filesize = 10M`, `post_max_size = 12M`) und PHP/Webserver neu laden. Bei nginx zusätzlich `client_max_body_size 12m;`. Alternativ das Bild verkleinern (ein Plan mit 2000 × 1500 Pixeln als PNG/JPEG ist meist weit unter 2 MB).
-- **Tipp:** Für scharfe Pläne ein PNG/JPEG in der Zielgröße (ca. 1500–3000 px breit) erzeugen und Größe auf 100 % lassen; so passen die Gerätepositionen 1:1 zum Bild.
-- **Update:** Bestehende Karten bleiben unverändert (kein Bild); Ordner `data/` behalten.
+**Dienste, die den Agenten starten** (jeweils als Administrator/root):
+- **Windows:** `tools/windows_service/build.bat` (Visual Studio), dann `install_service.ps1 -BundleDir <Release-Ordner>`.
+  Der Dienst startet `fernwartung.exe --agent` in der Sitzung des angemeldeten Benutzers.
+- **Linux:** `sudo tools/linux_service/install_service.sh <bundle-Ordner>`. Der systemd-Dienst startet den Agenten in
+  der aktiven lokalen X11-Sitzung.
+- **Android:** siehe unten. Android lässt Dauerzugriff auf den Bildschirm nicht zu.
 
-## Neu in Version 16: Neue Oberfläche
-- **Hell und Dunkel:** Der Knopf ☀/🌙 in der Kopfleiste wechselt das Design; die Wahl wird im Browser gemerkt. Beim ersten Start folgt NetMon der Einstellung des Betriebssystems. Auch die Anmeldeseite folgt ihr.
-- **Kopfleiste:** Logo, Umschalter *Karte | Dashboard* (mit rotem Zähler offener Probleme), Kartenmenü und anklickbarer Pfad, Statuspille („5 von 6 online“, rot bei Ausfällen), Benutzerchip mit Rolle, Hell/Dunkel-Knopf. Echte Symbole statt Emoji.
-- **Karte:** Punktraster statt Linienraster. Geräte als Kacheln mit **Typ-Symbol** (Router, Switch, Server, Access Point, PC, Sonstiges) und **Status-Lampe** (grün, orange, rot). **Ausgefallene Geräte pulsieren leicht** (nur dieses eine Element bewegt sich); Verbindungen sind grün, bei Ausfall rot gestrichelt. Untermaps erscheinen als gestapelte Kachel mit Zähler („3/4“). Leere Karten zeigen einen Hinweis.
-- **Hover-Fenster:** Name mit Status-Chip, Kennwerte (IP, Ping, Software), Sensor-Chips, Interface-Tabelle mit rot markierten Problemen.
-- **Dialoge und Menüs:** einheitliche Fenster mit festem Titel und fester Knopfleiste (Abbrechen blass, Löschen rot, Hauptaktion hervorgehoben), Eingabefelder mit Fokusrahmen, abgerundetes Kontextmenü. Die Gerätetyp-Auswahl hat deutsche Namen.
-- **Dashboard:** Oben ein **Gesundheits-Streifen** („Alles in Ordnung“ oder „3 offene Probleme, 1 kritisch“) mit Balken online/offline und Kennzahlen, darunter die Problemliste mit Schwere-Pillen („Kritisch“/„Warnung“), Top-Interfaces und Ereignisse.
-- **Technik:** Farben und Maße sind zentral als Variablen definiert (`:root` im Stil-Block von `index.php`) und lassen sich dort anpassen (z.B. `--accent` für die Akzentfarbe). Es werden keine externen Schriften oder Bibliotheken geladen (funktioniert offline); die Schrift ist die des Betriebssystems (Segoe UI, SF, Roboto o.ä.).
-- **Barrierefreiheit:** Kontrastverhältnisse aller Text- und Statusfarben erfüllen in beiden Designs WCAG AA (Text mindestens 4,5:1, Statusfarben 3:1); sichtbare Tastaturfokus-Rahmen; Dialoge mit `role="dialog"`; Animationen entfallen bei aktivierter Systemeinstellung „Bewegung reduzieren“.
-- Alle Funktionen, Tastenkürzel und Datenstrukturen sind unverändert; ein Update ersetzt nur `index.php` und `login.php` (Ordner `data/` behalten).
+**Android (Device-Owner-Modus):** `tools/android_managed_setup.sh <paketname>` macht das Gerät zum verwalteten Gerät
+(nur frisch zurückgesetzt und ohne Konten möglich) und aktiviert den Fernsteuerungs-Dienst ohne Handgriffe.
+**Die Bildschirmaufnahme muss Android aber bei jeder Sitzung am Gerät bestätigen lassen.** Das gilt laut Android-
+Dokumentation für jede Sitzung, und ein Ausweg für Device Owner ist dort nicht beschrieben. Echter Dauerzugriff auf
+Android-Bildschirme ist mit Standard-APIs daher nicht möglich. Für unbeaufsichtigte Android-Geräte bleiben
+herstellerspezifische MDM-Lösungen (z. B. Samsung Knox).
+
+**Passwort-Sicherheit, ehrlich:** Das Passwort wird nie übertragen, aber der Signaling-Server leitet Challenge und
+Antwort weiter. Ein manipulierter Server könnte beides mitschneiden und offline raten. Darum: langes, nur hierfür
+genutztes Passwort, oder besser die Schlüssel-Anmeldung. Auf dem Gerät liegt statt des Passworts dessen Ableitung;
+wer sie dort auslesen kann, könnte sich damit anmelden (er hat dann aber schon Zugriff auf das Gerät).
+
+## Bekannte Grenzen
+
+- **Nicht kompiliert/getestet:** App und Android-Code (siehe oben). Server: getestet.
+- **Windows:** Steuerung greift nicht in Fenster mit Administratorrechten (UAC), auf den Sperr- und
+  Anmeldebildschirm ein. Der Dienst startet den Agenten bewusst nur mit den Rechten des angemeldeten Benutzers;
+  Zugriff auf diese geschützten Bereiche bräuchte einen Agenten mit SYSTEM-Rechten und Desktop-Wechsel, was
+  ohne Testgeräte ein Sicherheitsrisiko wäre. Ohne angemeldeten Benutzer ist das Gerät nicht erreichbar. Nur Hauptbildschirm.
+- **Linux:** Der Dienst findet nur aktive lokale X11-Sitzungen (kein Anmeldebildschirm). Fernsteuerung nur unter X11 mit `xdotool`. Unter **Wayland** ist keine Steuerung möglich und die
+  Bildschirmaufnahme benötigt PipeWire/Portal, was flutter_webrtc dort nur eingeschränkt unterstützt.
+- **Android:** Steuerung über Gesten (Tippen, Wischen, Zurück/Home) und Text an das fokussierte Feld; kein
+  „echter“ Cursor. Einige Apps (Banking, Passwortfelder) sperren Aufnahme oder Eingabe absichtlich.
+  Ab Android 14 ist die Aufnahme des ganzen Bildschirms vorgegeben (so im Code gesetzt).
+  Aufnahme läuft nur, solange der Vordergrunddienst läuft.
+- Fehlversuch-Sperre und Zugriffsprotokoll gelten pro Gerät; die Sperre geht bei einem Neustart der App verloren.
+- Fällt die Geräte-Datenbank des Servers weg, bekommen Geräte mit Dauerzugriff eine neue ID und müssen sie neu mitteilen.
+- Kein Ton, keine Zwischenablage-Synchronisation, keine Mehrbildschirm-Auswahl, kein macOS/iOS.
+- Der Techniker-Name ist selbst eingetragen und nicht verifiziert. Der Nutzer sollte nur Personen zulassen,
+  die ihn selbst kontaktiert haben (Hinweis steht im Dialog).
+- Veröffentlichung im Play Store: Der Zugriff auf Bedienungshilfen und MediaProjection unterliegt
+  Google-Richtlinien (Offenlegung, Begründung). Für interne Nutzung per APK-Installation unproblematisch.
+
+## Weiterentwicklung (sinnvolle nächste Schritte)
+
+1. Ersten Build auf allen drei Plattformen durchführen und Compilerfehler beheben, Dauerzugriff auf Testgeräten prüfen.
+2. Wayland-Unterstützung (xdg-desktop-portal RemoteDesktop); Windows-Agent für UAC/Anmeldebildschirm (nur mit Testgeräten).
+3. Echte PAKE-Anmeldung (z. B. OPAQUE) statt Challenge-Antwort, signierte Installer, serverseitiges Audit-Log.
+4. Ton und Zwischenablage als zusätzliche, einzeln freigebbare Berechtigungen.
+
+Protokolldetails: `docs/PROTOKOLL.md`.
