@@ -13,6 +13,6 @@ $msg='Trap: '.($d?$d['name']:'unbekannt ('.($ip??'?').')').' – '.($trap?:'ohne
 q("INSERT INTO events(ts,device_id,msg) VALUES(?,?,?)",[time(),$d['id']??0,$msg]);
 $ac=alert_cfg(); $fl=array_filter(array_map('trim',explode(',',$ac['trap_filter']))); $match=!$fl; foreach($fl as $w) if(stripos($msg,$w)!==false) $match=true;
 $dup=q("SELECT COUNT(*) FROM events WHERE msg=? AND ts>?",[$msg,time()-60])->fetchColumn()>1; // gleicher Trap < 60 s: nur einmal alarmieren
-if(!empty($ac['events']['trap'])&&$match&&!$dup&&!($d&&$d['alert_off'])) notify('⚠ TRAP: '.($d['name']??($ip??'?')),$msg);
+if(!empty($ac['events']['trap'])&&$match&&!$dup&&!($d&&$d['alert_off'])) notify('⚠ TRAP: '.($d['name']??($ip??'?')),$msg,$d['id']??0,'trap');
 flush_alerts();
 if($d&&preg_match('/link(Up|Down)/i',$trap)) q("UPDATE devices SET last_poll=0 WHERE id=?",[$d['id']]); // sofort neu abfragen
