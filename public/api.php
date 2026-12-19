@@ -5,7 +5,8 @@ if(!$me){ http_response_code(401); exit('{"err":"auth"}'); }
 $_SESSION['user']=$me['username']; $lvl=role_level($me['role']); $scope=allowed_maps($me); // null = alle Karten
 $a=$_GET['a']??''; $in=json_decode(file_get_contents('php://input'),true)?:[];
 // Rechte: 0 Betrachter, 1 Operator, 2 Administrator (unbekannte Aktionen = Admin)
-$need=['list'=>0,'problems'=>0,'map_move'=>1,'ack'=>1,'unack'=>1,'info'=>0,'history'=>0,'sensors'=>0,'events'=>0,'passwd'=>0,'poll'=>1,'move'=>1,'link'=>1,'unlink'=>1,'run'=>1];
+$need=['list'=>0,'problems'=>0,'map_move'=>1,'ack'=>1,'unack'=>1,'info'=>0,'history'=>0,'sensors'=>0,'events'=>0,'passwd'=>0,'poll'=>1,'move'=>1,'link'=>1,'unlink'=>1,'run'=>1,
+  'ipam_groups'=>0,'ipam_subnet'=>0,'ip_next'=>0,'subnet_save'=>1,'subnet_delete'=>1,'ip_save'=>1,'ip_delete'=>1,'ip_range'=>1,'ip_import'=>1,'ip_ping'=>1,'ip_scan'=>1];
 if(($need[$a]??2)>$lvl){ http_response_code(403); exit(json_encode(['err'=>'Keine Berechtigung'])); }
 if($scope!==null){ // Kartenrechte: Aktionen nur auf Geräten/Karten im erlaubten Bereich
   $devOk=function($id) use($scope){ $m=q("SELECT map_id FROM devices WHERE id=?",[(int)$id])->fetchColumn(); return $m!==false&&in_array((int)$m,$scope,true); };
@@ -14,16 +15,27 @@ if($scope!==null){ // Kartenrechte: Aktionen nur auf Geräten/Karten im erlaubte
     ||($a==='map_move'&&!in_array((int)($in['id']??0),$scope,true));
   if($deny){ http_response_code(403); exit(json_encode(['err'=>'Kein Zugriff auf diese Karte'])); } }
 $dev=fn($id)=>q("SELECT * FROM devices WHERE id=?",[(int)$id])->fetch(PDO::FETCH_ASSOC);
+// ---- Gruppen / IP-Verwaltung: Zugriff nur für Mitglieder der Gruppe (Administratoren: alle Gruppen)
+$myGroups=fn()=>$me['role']==='admin'
+  ? q("SELECT id,name,descr FROM ugroups ORDER BY name")->fetchAll(PDO::FETCH_ASSOC)
+  : q("SELECT g.id,g.name,g.descr FROM ugroups g JOIN user_groups ug ON ug.group_id=g.id WHERE ug.user_id=? ORDER BY g.name",[$me['id']])->fetchAll(PDO::FETCH_ASSOC);
+$gOk=fn($gid)=>$me['role']==='admin'||(bool)q("SELECT 1 FROM user_groups WHERE user_id=? AND group_id=?",[$me['id'],(int)$gid])->fetchColumn();
+$ipDeny=function($m='Kein Zugriff auf diese Gruppe',$c=403){ http_response_code($c); exit(json_encode(['err'=>$m])); };
+$subnetOf=function($id) use($gOk,$ipDeny){ $s=q("SELECT * FROM subnets WHERE id=?",[(int)$id])->fetch(PDO::FETCH_ASSOC);
+  if(!$s) $ipDeny('Subnetz nicht gefunden',404); if(!$gOk($s['group_id'])) $ipDeny(); return $s; };
 $out=['ok'=>1];
 switch($a){
 case 'list':
   poll_stale(6);
-  $out['devices']=q("SELECT id,name,ip,type,x,y,status,ping_ms,ssh_user,snmp_ver,community,ssh_port,alert_off,map_id,(SELECT COUNT(*) FROM events e WHERE e.device_id=devices.id AND e.msg LIKE 'Trap:%' AND e.ts>strftime('%s','now')-300) AS trap,((SELECT COUNT(*) FROM tstate s WHERE s.device_id=devices.id AND s.alerted=1)+(SELECT COUNT(*) FROM ifstate f WHERE f.device_id=devices.id AND f.alerted=1)) AS breach FROM devices")->fetchAll(PDO::FETCH_ASSOC);
+  $out['devices']=q("SELECT id,name,ip,type,x,y,status,ping_ms,ssh_user,snmp_ver,community,ssh_port,alert_off,map_id,chk,chk_port,chk_path,chk_expect,chk_detail,snmp_checks,(SELECT COUNT(*) FROM events e WHERE e.device_id=devices.id AND e.msg LIKE 'Trap:%' AND e.ts>strftime('%s','now')-300) AS trap,((SELECT COUNT(*) FROM tstate s WHERE s.device_id=devices.id AND s.alerted=1)+(SELECT COUNT(*) FROM ifstate f WHERE f.device_id=devices.id AND f.alerted=1)) AS breach FROM devices")->fetchAll(PDO::FETCH_ASSOC);
+  $sv=[]; foreach(q("SELECT device_id,k,v FROM sensors WHERE ts>? AND (k IN ('cpu','mem') OR k LIKE 'disk%')",[time()-900])->fetchAll(PDO::FETCH_ASSOC) as $r){
+    if($r['k']==='disk') continue; $i=(int)$r['device_id']; if($r['k']==='cpu'||$r['k']==='mem') $sv[$i][$r['k']]=$r['v']; else $sv[$i]['disk']=max($sv[$i]['disk']??0,$r['v']); }
+  foreach($out['devices'] as &$x){ $v=$sv[(int)$x['id']]??[]; $x['cpu']=$v['cpu']??null; $x['mem']=$v['mem']??null; $x['disk']=$v['disk']??null; } unset($x);
   $out['links']=q("SELECT * FROM links")->fetchAll(PDO::FETCH_ASSOC);
   $out['scripts']=q("SELECT * FROM scripts")->fetchAll(PDO::FETCH_ASSOC);
   $out['settings']=['features'=>json_decode(setting('features')?:'{}',true),'custom'=>json_decode(setting('custom')?:'[]',true),'poll_interval'=>(int)(setting('poll_interval')?:30)];
   $out['me']=['name'=>$me['username'],'role'=>$me['role'],'level'=>$lvl,'defpw'=>password_verify('admin',$me['hash'])];
-  if($lvl<2){ foreach($out['devices'] as &$x) unset($x['community'],$x['ssh_user'],$x['ssh_port'],$x['snmp_ver']); unset($x);
+  if($lvl<2){ foreach($out['devices'] as &$x) unset($x['community'],$x['ssh_user'],$x['ssh_port'],$x['snmp_ver'],$x['chk_port'],$x['chk_path'],$x['chk_expect']); unset($x);
     foreach($out['scripts'] as &$x) unset($x['command']); unset($x); }
   if($lvl<1) $out['scripts']=[];
   $pp=problems(false,$scope);
@@ -32,9 +44,9 @@ case 'list':
   $out['pcount']=count(array_filter($pp['items'],fn($x)=>!$x['ack'])); $out['ackdev']=$pp['ackdev']; $out['maps']=maps_status($pp['items'],$scope);
   break;
 case 'info':
-  $d=$dev($in['id']); $ms=ping_host($d['ip']);
-  q("UPDATE devices SET ping_ms=?,status=CASE WHEN ? IS NULL THEN status ELSE 1 END WHERE id=?",[$ms,$ms,$d['id']]);
-  $out+=['name'=>$d['name'],'ip'=>$d['ip'],'status'=>$ms!==null?1:$d['status'],'ping'=>$ms,'version'=>$d['sw_version'],'descr'=>$d['descr'],'sensors'=>q("SELECT s.name,s.v,s.unit,COALESCE((SELECT MAX(alerted) FROM tstate t WHERE t.device_id=s.device_id AND t.k=s.k),0) AS bad FROM sensors s WHERE s.device_id=? AND s.ts>? ORDER BY s.k",[$d['id'],time()-300])->fetchAll(PDO::FETCH_ASSOC),
+  $d=$dev($in['id']); [$ms,$det]=run_check($d);
+  q("UPDATE devices SET ping_ms=?,chk_detail=?,status=CASE WHEN ? IS NULL THEN status ELSE 1 END WHERE id=?",[$ms,$det,$ms,$d['id']]);
+  $out+=['name'=>$d['name'],'ip'=>$d['ip'],'status'=>$ms!==null?1:$d['status'],'ping'=>$ms,'check'=>$d['chk']?:'auto','detail'=>$det,'version'=>$d['sw_version'],'descr'=>$d['descr'],'sensors'=>q("SELECT s.name,s.v,s.unit,COALESCE((SELECT MAX(alerted) FROM tstate t WHERE t.device_id=s.device_id AND t.k=s.k),0) AS bad FROM sensors s WHERE s.device_id=? AND s.ts>? ORDER BY s.k",[$d['id'],time()-300])->fetchAll(PDO::FETCH_ASSOC),
     'ifaces'=>if_rows($d['id'])];
   break;
 case 'history':
@@ -57,17 +69,152 @@ case 'csensor_save':
 case 'csensor_delete':
   $c=q("SELECT * FROM csensors WHERE id=?",[(int)$in['id']])->fetch(PDO::FETCH_ASSOC);
   if($c){ q("DELETE FROM sensors WHERE device_id=? AND k=?",[$c['device_id'],'x'.$c['id']]); q("DELETE FROM csensors WHERE id=?",[$c['id']]); } break;
+// ============ Benutzergruppen (Administrator) ============
+case 'groups':
+  $gs=q("SELECT id,name,descr FROM ugroups ORDER BY name")->fetchAll(PDO::FETCH_ASSOC); $gm=[]; $gu=[];
+  foreach(q("SELECT group_id,map_id FROM group_maps")->fetchAll(PDO::FETCH_ASSOC) as $r) $gm[$r['group_id']][]=(int)$r['map_id'];
+  foreach(q("SELECT group_id,user_id FROM user_groups")->fetchAll(PDO::FETCH_ASSOC) as $r) $gu[$r['group_id']][]=(int)$r['user_id'];
+  $sc=q("SELECT group_id,COUNT(*) FROM subnets GROUP BY group_id")->fetchAll(PDO::FETCH_KEY_PAIR);
+  foreach($gs as &$g){ $g['id']=(int)$g['id']; $g['maps']=$gm[$g['id']]??[]; $g['users']=$gu[$g['id']]??[]; $g['subnets']=(int)($sc[$g['id']]??0); } unset($g);
+  $out['groups']=$gs; $out['users']=q("SELECT id,username,role FROM users ORDER BY username")->fetchAll(PDO::FETCH_ASSOC);
+  $out['maps']=q("SELECT id,name,parent_id FROM maps ORDER BY parent_id,name")->fetchAll(PDO::FETCH_ASSOC); break;
+case 'group_save':
+  $n=trim((string)($in['name']??'')); $ds=substr(trim((string)($in['descr']??'')),0,200);
+  if(!preg_match('/^[\p{L}\p{N} _.\-]{2,40}$/u',$n)){ $out=['err'=>'Ungültiger Gruppenname (2–40 Zeichen: Buchstaben, Ziffern, Leerzeichen, _ . -)']; break; }
+  try{
+    if(!empty($in['id'])){ $id=(int)$in['id']; if(!q("SELECT 1 FROM ugroups WHERE id=?",[$id])->fetchColumn()){ $out=['err'=>'Gruppe nicht gefunden']; break; } q("UPDATE ugroups SET name=?,descr=? WHERE id=?",[$n,$ds,$id]); }
+    else { q("INSERT INTO ugroups(name,descr) VALUES(?,?)",[$n,$ds]); $id=(int)db()->lastInsertId(); }
+  }catch(PDOException $e){ $out=['err'=>'Gruppenname existiert bereits']; break; }
+  q("DELETE FROM group_maps WHERE group_id=?",[$id]); $nm=0;
+  foreach(array_unique(array_map('intval',(array)($in['maps']??[]))) as $mid) if(q("SELECT 1 FROM maps WHERE id=?",[$mid])->fetchColumn()){ q("INSERT INTO group_maps(group_id,map_id) VALUES(?,?)",[$id,$mid]); $nm++; }
+  q("DELETE FROM user_groups WHERE group_id=?",[$id]); $nu=0;
+  foreach(array_unique(array_map('intval',(array)($in['users']??[]))) as $uid) if(q("SELECT 1 FROM users WHERE id=?",[$uid])->fetchColumn()){ q("INSERT INTO user_groups(user_id,group_id) VALUES(?,?)",[$uid,$id]); $nu++; }
+  audit("Gruppe gespeichert: $n ($nm Karte(n), $nu Mitglied(er))"); $out['id']=$id; break;
+case 'group_delete':
+  $id=(int)($in['id']??0); $g=q("SELECT * FROM ugroups WHERE id=?",[$id])->fetch(PDO::FETCH_ASSOC); if(!$g) break;
+  if((int)q("SELECT COUNT(*) FROM subnets WHERE group_id=?",[$id])->fetchColumn()>0){ $out=['err'=>'Die Gruppe enthält noch Subnetze der IP-Verwaltung. Bitte zuerst die Subnetze löschen.']; break; }
+  q("DELETE FROM group_maps WHERE group_id=?",[$id]); q("DELETE FROM user_groups WHERE group_id=?",[$id]); q("DELETE FROM ugroups WHERE id=?",[$id]); audit('Gruppe gelöscht: '.$g['name']); break;
+
+// ============ IP-Verwaltung (pro Gruppe gemeinsam) ============
+case 'ipam_groups':
+  $gs=$myGroups();
+  foreach($gs as &$g){ $g['id']=(int)$g['id']; $g['subnets']=[];
+    foreach(q("SELECT * FROM subnets WHERE group_id=? ORDER BY net,bits",[$g['id']])->fetchAll(PDO::FETCH_ASSOC) as $s)
+      $g['subnets'][]=['id'=>(int)$s['id'],'name'=>$s['name'],'cidr'=>$s['cidr'],'vlan'=>$s['vlan'],'descr'=>$s['descr'],'scan_ts'=>(int)$s['scan_ts'],'stats'=>subnet_stats($s)]; } unset($g);
+  $out['groups']=$gs; $out['canEdit']=$lvl>=1; $out['isAdmin']=$me['role']==='admin'; break;
+case 'ipam_subnet':
+  $s=$subnetOf($in['id']??0); [$f,$l,$uf,$ul,$tot]=subnet_span($s);
+  $ips=q("SELECT id,ip,ipn,hostname,mac,status,descr,seen,upd,upd_by FROM ips WHERE subnet_id=? ORDER BY ipn",[$s['id']])->fetchAll(PDO::FETCH_ASSOC);
+  foreach($ips as &$r){ $r['id']=(int)$r['id']; $r['ipn']=(int)$r['ipn']; $r['seen']=(int)$r['seen']; $r['upd']=(int)$r['upd']; } unset($r);
+  $devs=[]; foreach(q("SELECT id,name,ip,status,map_id FROM devices")->fetchAll(PDO::FETCH_ASSOC) as $d){ $n=ipv4n($d['ip']); if($n===null||$n<$f||$n>$l) continue;
+    $vis=$scope===null||in_array((int)$d['map_id'],$scope,true); $devs[]=['ipn'=>$n,'id'=>$vis?(int)$d['id']:0,'name'=>$vis?$d['name']:null,'status'=>$vis?(int)$d['status']:null]; }
+  $out+=['subnet'=>['id'=>(int)$s['id'],'group_id'=>(int)$s['group_id'],'name'=>$s['name'],'cidr'=>$s['cidr'],'net'=>(int)$s['net'],'bits'=>(int)$s['bits'],'vlan'=>$s['vlan'],'gateway'=>$s['gateway'],'descr'=>$s['descr'],'scan_ts'=>(int)$s['scan_ts'],'first'=>$f,'last'=>$l,'ufirst'=>$uf,'ulast'=>$ul,'total'=>$tot],
+    'ips'=>$ips,'devices'=>$devs,'alive'=>array_map('intval',json_decode($s['alive']?:'[]',true)?:[]),'stats'=>subnet_stats($s)]; break;
+case 'subnet_save':
+  $id=(int)($in['id']??0); $gid=(int)($in['group_id']??0);
+  if($id){ $old=$subnetOf($id); $gid=(int)$old['group_id']; }
+  else { if(!q("SELECT 1 FROM ugroups WHERE id=?",[$gid])->fetchColumn()){ $out=['err'=>'Bitte eine Gruppe wählen']; break; } if(!$gOk($gid)) $ipDeny(); }
+  $c=parse_cidr($in['cidr']??''); if(!$c){ $out=['err'=>'Ungültiges Netz (Format z. B. 192.168.1.0/24, erlaubt sind /16 bis /32)']; break; }
+  $name=trim((string)($in['name']??'')); if(!preg_match('/^.{1,60}$/su',$name)){ $out=['err'=>'Bitte einen Namen eintragen (max. 60 Zeichen)']; break; }
+  $vlan=trim((string)($in['vlan']??'')); if(!preg_match('/^[A-Za-z0-9 _.\-]{0,20}$/',$vlan)){ $out=['err'=>'Ungültige VLAN-Angabe']; break; }
+  $ds=substr(trim((string)($in['descr']??'')),0,200); $gw=trim((string)($in['gateway']??'')); $nl=$c[0]+(1<<(32-$c[1]))-1;
+  if($gw!==''){ $g=ipv4n($gw); if($g===null||$g<$c[0]||$g>$nl){ $out=['err'=>'Das Gateway liegt nicht im Subnetz']; break; } }
+  foreach(q("SELECT * FROM subnets WHERE group_id=? AND id<>?",[$gid,$id])->fetchAll(PDO::FETCH_ASSOC) as $o){ $ol=(int)$o['net']+(1<<(32-(int)$o['bits']))-1;
+    if($c[0]<=$ol&&$nl>=(int)$o['net']){ $out=['err'=>'Überschneidet sich mit dem Subnetz „'.$o['name'].'“ ('.$o['cidr'].') dieser Gruppe']; break 2; } }
+  if($id){
+    if(($c[0]!==(int)$old['net']||$c[1]!==(int)$old['bits'])&&(int)q("SELECT COUNT(*) FROM ips WHERE subnet_id=?",[$id])->fetchColumn()>0){ $out=['err'=>'Das Netz kann nicht geändert werden, solange Adressen eingetragen sind']; break; }
+    q("UPDATE subnets SET name=?,cidr=?,net=?,bits=?,vlan=?,gateway=?,descr=? WHERE id=?",[$name,$c[2],$c[0],$c[1],$vlan,$gw,$ds,$id]); audit("IPAM: Subnetz geändert: $name ({$c[2]})");
+  } else { q("INSERT INTO subnets(group_id,name,cidr,net,bits,vlan,gateway,descr,created) VALUES(?,?,?,?,?,?,?,?,?)",[$gid,$name,$c[2],$c[0],$c[1],$vlan,$gw,$ds,time()]); $id=(int)db()->lastInsertId(); audit("IPAM: Subnetz angelegt: $name ({$c[2]})"); }
+  $out['id']=$id; break;
+case 'subnet_delete':
+  $s=$subnetOf($in['id']??0); $n=(int)q("SELECT COUNT(*) FROM ips WHERE subnet_id=?",[$s['id']])->fetchColumn();
+  q("DELETE FROM ips WHERE subnet_id=?",[$s['id']]); q("DELETE FROM subnets WHERE id=?",[$s['id']]); audit("IPAM: Subnetz gelöscht: {$s['name']} ({$s['cidr']}, $n Adressen)"); break;
+case 'ip_save':
+  $s=$subnetOf($in['subnet_id']??0); [,, $uf,$ul]=subnet_span($s);
+  $ipn=ipv4n(trim((string)($in['ip']??''))); if($ipn===null||$ipn<$uf||$ipn>$ul){ $out=['err'=>'Die Adresse liegt nicht im nutzbaren Bereich ('.n2ip($uf).' – '.n2ip($ul).')']; break; }
+  $mac=norm_mac($in['mac']??''); if($mac===null){ $out=['err'=>'Ungültige MAC-Adresse']; break; }
+  $host=substr(trim((string)($in['hostname']??'')),0,100); $ds=substr(trim((string)($in['descr']??'')),0,200);
+  $st=in_array($in['status']??'',['used','reserved','dhcp'],true)?$in['status']:'used';
+  $ex=q("SELECT * FROM ips WHERE subnet_id=? AND ipn=?",[$s['id'],$ipn])->fetch(PDO::FETCH_ASSOC);
+  if($ex&&empty($in['id'])){ $out=['err'=>'Die Adresse '.n2ip($ipn).' ist bereits eingetragen'.($ex['hostname']!==''?' ('.$ex['hostname'].')':'')]; break; }
+  if(!empty($in['id'])&&(!$ex||(int)$ex['id']!==(int)$in['id'])){ $out=['err'=>'Eintrag nicht gefunden']; break; }
+  if($mac!==''){ $dup=q("SELECT ip FROM ips WHERE subnet_id=? AND mac=? AND ipn<>?",[$s['id'],$mac,$ipn])->fetchColumn(); if($dup) $out['warn']="Diese MAC-Adresse ist bereits bei $dup eingetragen"; }
+  if($ex) q("UPDATE ips SET hostname=?,mac=?,status=?,descr=?,upd=?,upd_by=? WHERE id=?",[$host,$mac,$st,$ds,time(),$me['username'],$ex['id']]);
+  else q("INSERT INTO ips(subnet_id,ip,ipn,hostname,mac,status,descr,upd,upd_by) VALUES(?,?,?,?,?,?,?,?,?)",[$s['id'],n2ip($ipn),$ipn,$host,$mac,$st,$ds,time(),$me['username']]);
+  audit('IPAM: '.n2ip($ipn).($ex?' geändert':' eingetragen').' ('.$s['name'].($host!==''?", $host":'').", $st)"); break;
+case 'ip_delete':
+  $r=q("SELECT * FROM ips WHERE id=?",[(int)($in['id']??0)])->fetch(PDO::FETCH_ASSOC); if(!$r){ $out=['err'=>'Eintrag nicht gefunden']; break; }
+  $s=$subnetOf($r['subnet_id']); q("DELETE FROM ips WHERE id=?",[$r['id']]); audit('IPAM: '.$r['ip'].' freigegeben ('.$s['name'].($r['hostname']!==''?', '.$r['hostname']:'').')'); break;
+case 'ip_range':
+  $s=$subnetOf($in['subnet_id']??0); [,, $uf,$ul]=subnet_span($s); $a=ipv4n(trim((string)($in['from']??''))); $b=ipv4n(trim((string)($in['to']??'')));
+  if($a===null||$b===null||$a<$uf||$b>$ul||$a>$b){ $out=['err'=>'Ungültiger Bereich (erlaubt: '.n2ip($uf).' – '.n2ip($ul).', „von“ ≤ „bis“)']; break; }
+  if($b-$a>=1024){ $out=['err'=>'Maximal 1024 Adressen auf einmal']; break; }
+  $st=in_array($in['status']??'',['used','reserved','dhcp'],true)?$in['status']:'reserved'; $ds=substr(trim((string)($in['descr']??'')),0,200); $n=0; $pdo=db(); $pdo->beginTransaction();
+  for($i=$a;$i<=$b;$i++) $n+=q("INSERT OR IGNORE INTO ips(subnet_id,ip,ipn,status,descr,upd,upd_by) VALUES(?,?,?,?,?,?,?)",[$s['id'],n2ip($i),$i,$st,$ds,time(),$me['username']])->rowCount();
+  $pdo->commit(); audit('IPAM: Bereich '.n2ip($a).' – '.n2ip($b)." als $st eingetragen ($n neu, {$s['name']})"); $out['added']=$n; $out['skipped']=($b-$a+1)-$n; break;
+case 'ip_next':
+  $s=$subnetOf($in['id']??0); [,, $uf,$ul]=subnet_span($s); $taken=subnet_taken($s); $al=array_flip(array_map('intval',json_decode($s['alive']?:'[]',true)?:[]));
+  $from=$uf; if(!empty($in['from'])&&($fn=ipv4n($in['from']))!==null&&$fn>=$uf&&$fn<=$ul) $from=$fn;
+  $found=null; for($n=$from;$n<=$ul;$n++) if(!isset($taken[$n])&&!isset($al[$n])){ $found=$n; break; }
+  $out=$found===null?['err'=>'Keine freie Adresse mehr in diesem Subnetz']:$out+['ip'=>n2ip($found)]; break;
+case 'ip_ping':
+  $s=$subnetOf($in['subnet_id']??0); $n=ipv4n(trim((string)($in['ip']??''))); if($n===null||$n<$s['net']||$n>$s['net']+(1<<(32-(int)$s['bits']))-1){ $out=['err'=>'Adresse nicht im Subnetz']; break; }
+  $ms=ping_host(n2ip($n)); if($ms!==null) q("UPDATE ips SET seen=? WHERE subnet_id=? AND ipn=?",[time(),$s['id'],$n]); $out['ms']=$ms; break;
+case 'ip_scan':
+  $s=$subnetOf($in['id']??0); [,, $uf,$ul,$tot]=subnet_span($s); session_write_close();
+  if($tot>254){ $out=['err'=>'Der Scan ist nur für Subnetze bis /24 (max. 254 Adressen) möglich']; break; }
+  exec('ping -c 1 -W 1 127.0.0.1 2>&1',$po,$prc); if($prc===127){ $out=['err'=>'ping ist auf dem Server nicht installiert (Paket iputils-ping)']; break; }
+  @set_time_limit(180); $targets=[]; for($n=$uf;$n<=$ul;$n++) $targets[]=n2ip($n);
+  $alive=array_map('ipv4n',ping_sweep($targets)); sort($alive);
+  q("UPDATE subnets SET alive=?,scan_ts=? WHERE id=?",[json_encode($alive),time(),$s['id']]);
+  foreach($alive as $n) q("UPDATE ips SET seen=? WHERE subnet_id=? AND ipn=?",[time(),$s['id'],$n]);
+  $taken=subnet_taken($s); $unk=array_values(array_filter($alive,fn($n)=>!isset($taken[$n])));
+  audit("IPAM: Scan {$s['name']} ({$s['cidr']}): ".count($alive).' aktiv, '.count($unk).' nicht eingetragen'); $out+=['alive'=>count($alive),'unknown'=>count($unk),'total'=>$tot]; break;
+case 'ip_import':
+  $s=$subnetOf($in['subnet_id']??0); [,, $uf,$ul]=subnet_span($s); $txt=preg_replace('/^\xEF\xBB\xBF/','',(string)($in['csv']??'')); if(strlen($txt)>300000){ $out=['err'=>'Eingabe zu groß']; break; }
+  $lines=preg_split('/\r\n|\r|\n/',$txt); if(count($lines)>5000){ $out=['err'=>'Maximal 5000 Zeilen']; break; }
+  $SM=['used'=>'used','belegt'=>'used','reserved'=>'reserved','reserviert'=>'reserved','dhcp'=>'dhcp']; $add=$upd=$bad=0; $errs=[]; $pdo=db(); $pdo->beginTransaction();
+  foreach($lines as $i=>$ln){ $ln=trim($ln); if($ln===''||$ln[0]==='#') continue; $f=array_map('trim',preg_split('/[;\t,]/',$ln)); $n=ipv4n($f[0]??'');
+    if($n===null){ if($i>0){ $bad++; if(count($errs)<5) $errs[]="Zeile ".($i+1).": keine gültige IP"; } continue; }
+    if($n<$uf||$n>$ul){ $bad++; if(count($errs)<5) $errs[]="Zeile ".($i+1).": ".n2ip($n)." liegt nicht im Subnetz"; continue; }
+    $host=substr($f[1]??'',0,100); $mac=norm_mac($f[2]??''); if($mac===null){ $bad++; if(count($errs)<5) $errs[]="Zeile ".($i+1).": ungültige MAC"; continue; }
+    $st=$SM[strtolower($f[3]??'')]??'used'; $ds=substr(implode(', ',array_slice($f,4)),0,200);
+    $ex=q("SELECT id FROM ips WHERE subnet_id=? AND ipn=?",[$s['id'],$n])->fetchColumn();
+    if($ex){ q("UPDATE ips SET hostname=?,mac=?,status=?,descr=?,upd=?,upd_by=? WHERE id=?",[$host,$mac,$st,$ds,time(),$me['username'],$ex]); $upd++; }
+    else { q("INSERT INTO ips(subnet_id,ip,ipn,hostname,mac,status,descr,upd,upd_by) VALUES(?,?,?,?,?,?,?,?,?)",[$s['id'],n2ip($n),$n,$host,$mac,$st,$ds,time(),$me['username']]); $add++; } }
+  $pdo->commit(); audit("IPAM: Import in {$s['name']}: $add neu, $upd aktualisiert, $bad übersprungen"); $out+=['added'=>$add,'updated'=>$upd,'skipped'=>$bad,'errors'=>$errs]; break;
+
+case 'snmpprobe': // SNMP-Standardabfragen ausprobieren (Admin), nichts wird gespeichert
+  $t=['ip'=>trim((string)($in['ip']??'')),'community'=>(string)($in['community']??''),'snmp_ver'=>($in['snmp_ver']??'2c')==='1'?'1':'2c','descr'=>''];
+  if(!valid_host($t['ip'])){ $out=['err'=>'Bitte zuerst eine gültige IP / einen Host eintragen']; break; }
+  if($t['community']===''){ $out=['err'=>'Bitte eine SNMP-Community eintragen']; break; }
+  if(!function_exists('snmp2_get')){ $out=['err'=>'PHP-SNMP-Erweiterung fehlt (Paket php-snmp)']; break; }
+  $t['descr']=(string)snmp_get($t,'1.3.6.1.2.1.1.1.0');
+  if($t['descr']===''){ $out=['err'=>'Keine SNMP-Antwort (IP, Community, Version, Firewall prüfen)']; break; }
+  [$rows,$meta]=collect_sensors($t,snmp_sel_parse($in['snmp_checks']??''));
+  $out+=['descr'=>substr($t['descr'],0,120),'rows'=>array_map(fn($r)=>['k'=>$r[0],'name'=>$r[1],'v'=>$r[2],'unit'=>$r[3]],$rows)]; break;
+case 'check': // Prüfung testen (Admin): nutzt die Werte aus dem Formular, ohne zu speichern
+  $mode=in_array($in['chk']??'',CHECK_MODES,true)?$in['chk']:'auto';
+  $t=['ip'=>trim((string)($in['ip']??'')),'chk'=>$mode,'chk_port'=>max(0,min(65535,(int)($in['chk_port']??0))),'chk_path'=>substr(trim((string)($in['chk_path']??'')),0,200),
+      'chk_expect'=>substr(trim((string)($in['chk_expect']??'')),0,100),'community'=>(string)($in['community']??''),'snmp_ver'=>($in['snmp_ver']??'2c')==='1'?'1':'2c'];
+  if(!valid_host($t['ip'])){ $out=['err'=>'Bitte zuerst eine gültige IP / einen Host eintragen']; break; }
+  [$ms,$det]=run_check($t,$mode); $out+=['up'=>$ms!==null,'ms'=>$ms,'detail'=>$det?:($ms!==null?'Antwort erhalten':'keine Antwort')]; break;
 case 'poll': poll_device($dev($in['id'])); break;
 case 'save': audit('Gerät gespeichert: '.($in['name']??'')); 
+  $in['chk']=in_array($in['chk']??'',CHECK_MODES,true)?$in['chk']:'auto';
+  $in['chk_port']=max(0,min(65535,(int)($in['chk_port']??0)));
+  $in['chk_path']=substr(trim((string)($in['chk_path']??'')),0,200); $in['chk_expect']=substr(trim((string)($in['chk_expect']??'')),0,100);
+  $g=['chk','chk_port','chk_path','chk_expect'];
+  $hasSc=array_key_exists('snmp_checks',$in); $in['snmp_checks']=implode(',',snmp_sel_parse($in['snmp_checks']??SNMP_DEF_NEW));
   $f=['name','ip','type','snmp_ver','community','ssh_user','ssh_port'];
   if(!empty($in['id'])){
-    $set=implode(',',array_map(fn($k)=>"$k=?",$f)); $v=array_map(fn($k)=>$in[$k]??null,$f);
+    $gg=array_merge($f,$g,$hasSc?['snmp_checks']:[]); $set=implode(',',array_map(fn($k)=>"$k=?",$gg)); $v=array_map(fn($k)=>$in[$k]??null,$gg);
     if(($in['ssh_pass']??'')!==''){ $set.=',ssh_pass=?'; $v[]=$in['ssh_pass']; }
     if(!empty($in['map_id'])&&q("SELECT 1 FROM maps WHERE id=?",[(int)$in['map_id']])->fetchColumn()&&(int)q("SELECT map_id FROM devices WHERE id=?",[(int)$in['id']])->fetchColumn()!==(int)$in['map_id']){
       $set.=',map_id=?,x=?,y=?'; array_push($v,(int)$in['map_id'],60+rand(0,300),60+rand(0,200)); } // Kartenwechsel: neue Position
     $v[]=(int)$in['id']; q("UPDATE devices SET $set,last_poll=0 WHERE id=?",$v);
-  } else { q("INSERT INTO devices(name,ip,type,snmp_ver,community,ssh_user,ssh_port,ssh_pass,x,y,map_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-    array_merge(array_map(fn($k)=>$in[$k]??null,$f),[$in['ssh_pass']??'',(int)($in['x']??80),(int)($in['y']??80),max(1,(int)($in['map_id']??1))])); }
+  } else { q("INSERT INTO devices(name,ip,type,snmp_ver,community,ssh_user,ssh_port,ssh_pass,x,y,map_id,chk,chk_port,chk_path,chk_expect,snmp_checks) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    array_merge(array_map(fn($k)=>$in[$k]??null,$f),[$in['ssh_pass']??'',(int)($in['x']??80),(int)($in['y']??80),max(1,(int)($in['map_id']??1))],array_map(fn($k)=>$in[$k],array_merge($g,['snmp_checks'])))); }
   break;
 case 'move': q("UPDATE devices SET x=?,y=? WHERE id=?",[(int)$in['x'],(int)$in['y'],(int)$in['id']]); break;
 case 'delete': audit('Gerät gelöscht: '.($dev($in['id'])['name']??$in['id'])); q("DELETE FROM history WHERE device_id=?",[(int)$in['id']]); foreach(['sensors','shist','csensors','tstate','thresholds','ifover','ifstate'] as $t) q("DELETE FROM $t WHERE device_id=?",[(int)$in['id']]); q("DELETE FROM devices WHERE id=?",[(int)$in['id']]); q("DELETE FROM links WHERE a=? OR b=?",[(int)$in['id'],(int)$in['id']]); q("DELETE FROM interfaces WHERE device_id=?",[(int)$in['id']]); break;
@@ -88,13 +235,18 @@ case 'settings':
 case 'users':
   $us=q("SELECT id,username,role,all_maps FROM users ORDER BY username")->fetchAll(PDO::FETCH_ASSOC); $um=[];
   foreach(q("SELECT user_id,map_id FROM user_maps")->fetchAll(PDO::FETCH_ASSOC) as $r) $um[$r['user_id']][]=(int)$r['map_id'];
-  foreach($us as &$u){ $u['all_maps']=(int)$u['all_maps']; $u['maps']=$um[$u['id']]??[]; } unset($u);
+  $ug=[]; foreach(q("SELECT user_id,group_id FROM user_groups")->fetchAll(PDO::FETCH_ASSOC) as $r) $ug[$r['user_id']][]=(int)$r['group_id'];
+  foreach($us as &$u){ $u['all_maps']=(int)$u['all_maps']; $u['maps']=$um[$u['id']]??[]; $u['groups']=$ug[$u['id']]??[]; } unset($u);
+  $out['groups']=q("SELECT g.id,g.name,(SELECT GROUP_CONCAT(map_id) FROM group_maps m WHERE m.group_id=g.id) AS maps FROM ugroups g ORDER BY g.name")->fetchAll(PDO::FETCH_ASSOC);
+  foreach($out['groups'] as &$g){ $g['id']=(int)$g['id']; $g['maps']=$g['maps']===null?[]:array_map('intval',explode(',',$g['maps'])); } unset($g);
   $out['users']=$us; $out['maps']=q("SELECT id,name,parent_id FROM maps ORDER BY parent_id,name")->fetchAll(PDO::FETCH_ASSOC); break;
 case 'user_maps_save':
   $id=(int)$in['id']; $u=q("SELECT * FROM users WHERE id=?",[$id])->fetch(PDO::FETCH_ASSOC); if(!$u){ $out=['err'=>'Benutzer nicht gefunden']; break; }
   $all=empty($in['all_maps'])?0:1; q("UPDATE users SET all_maps=? WHERE id=?",[$all,$id]); q("DELETE FROM user_maps WHERE user_id=?",[$id]); $n=0;
   if(!$all) foreach(array_unique(array_map('intval',(array)($in['maps']??[]))) as $mid) if(q("SELECT 1 FROM maps WHERE id=?",[$mid])->fetchColumn()){ q("INSERT INTO user_maps(user_id,map_id) VALUES(?,?)",[$id,$mid]); $n++; }
-  audit('Kartenrechte geändert: '.$u['username'].' → '.($all?'alle Karten':"$n Karte(n)")); break;
+  $gn=''; if(array_key_exists('groups',$in)){ q("DELETE FROM user_groups WHERE user_id=?",[$id]); $c=0;
+    foreach(array_unique(array_map('intval',(array)$in['groups'])) as $gid) if(q("SELECT 1 FROM ugroups WHERE id=?",[$gid])->fetchColumn()){ q("INSERT INTO user_groups(user_id,group_id) VALUES(?,?)",[$id,$gid]); $c++; } $gn=", $c Gruppe(n)"; }
+  audit('Kartenrechte geändert: '.$u['username'].' → '.($all?'alle Karten':"$n Karte(n)").$gn); break;
 case 'user_save':
   $n=trim($in['username']??''); $r=in_array($in['role']??'',['viewer','operator','admin'])?$in['role']:'viewer'; $p=(string)($in['password']??'');
   $adm=(int)q("SELECT COUNT(*) FROM users WHERE role='admin'")->fetchColumn();
@@ -116,7 +268,7 @@ case 'user_delete':
   if(!$u) break;
   if($id==$me['id']){ $out=['err'=>'Das eigene Konto kann nicht gelöscht werden']; break; }
   if($u['role']==='admin'&&q("SELECT COUNT(*) FROM users WHERE role='admin'")->fetchColumn()<2){ $out=['err'=>'Der letzte Administrator kann nicht gelöscht werden']; break; }
-  q("DELETE FROM users WHERE id=?",[$id]); q("DELETE FROM user_maps WHERE user_id=?",[$id]); audit('Benutzer gelöscht: '.$u['username']); break;
+  q("DELETE FROM users WHERE id=?",[$id]); q("DELETE FROM user_maps WHERE user_id=?",[$id]); q("DELETE FROM user_groups WHERE user_id=?",[$id]); audit('Benutzer gelöscht: '.$u['username']); break;
 case 'passwd':
   if(!password_verify((string)($in['old']??''),$me['hash'])){ usleep(500000); $out=['err'=>'Altes Passwort falsch']; break; }
   if(strlen((string)($in['new']??''))<6){ $out=['err'=>'Passwort: mindestens 6 Zeichen']; break; }
@@ -153,7 +305,7 @@ case 'map_delete':
   $id=(int)$in['id']; if($id===1){ $out=['err'=>'Die Hauptkarte kann nicht gelöscht werden']; break; }
   $m=q("SELECT * FROM maps WHERE id=?",[$id])->fetch(PDO::FETCH_ASSOC); if(!$m) break; $pid=(int)$m['parent_id']?:1;
   q("UPDATE devices SET map_id=? WHERE map_id=?",[$pid,$id]); q("UPDATE maps SET parent_id=? WHERE parent_id=?",[$pid,$id]); if(!empty($m['bg_ext'])) @unlink(DATA.'/maps/'.$id.'.'.$m['bg_ext']);
-  q("DELETE FROM maps WHERE id=?",[$id]); q("DELETE FROM user_maps WHERE map_id=?",[$id]);
+  q("DELETE FROM maps WHERE id=?",[$id]); q("DELETE FROM user_maps WHERE map_id=?",[$id]); q("DELETE FROM group_maps WHERE map_id=?",[$id]);
   audit('Karte gelöscht: '.$m['name'].' (Inhalt in übergeordnete Karte verschoben)'); break;
 case 'map_bg_save':
   $id=(int)$in['id']; if(!q("SELECT bg_ext FROM maps WHERE id=?",[$id])->fetchColumn()){ $out=['err'=>'Kein Hintergrundbild vorhanden']; break; }

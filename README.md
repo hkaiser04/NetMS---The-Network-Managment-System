@@ -16,6 +16,81 @@ netmon/
 
 **Wichtig:** Der Webserver muss auf `public/` zeigen (DocumentRoot). `lib/`, `bin/` und `data/` liegen bewusst außerhalb des Webroots.
 
+## Prüfarten (ist das Gerät aktiv?)
+
+Pro Gerät einstellbar unter **Gerät bearbeiten → Prüfart**. Mit **Prüfung testen** lässt sich die Einstellung vor dem Speichern ausprobieren.
+
+| Prüfart | Gerät gilt als online, wenn … | Typischer Einsatz |
+|---|---|---|
+| Automatisch | Ping antwortet; antwortet nur SNMP, gilt es trotzdem als online | Standard, wie bisher |
+| Ping (ICMP) | mindestens 1 von 3 Paketen beantwortet wird (Paketverlust wird angezeigt) | Router, Switches, PCs |
+| TCP-Port | der Port eine Verbindung annimmt | Server, die kein Ping beantworten (SSH 22, RDP 3389, Winbox 8291 …) |
+| HTTP / HTTPS | Antwort 200–399, optional mit Suchtext; bei HTTPS wird das Ablaufdatum des Zertifikats angezeigt | Webserver, Weboberflächen, Anwendungen |
+| DNS-Server | das Gerät einen Namen auflöst (Anfrage direkt an das Gerät) | Router/Server als DNS-Resolver |
+| Nur SNMP | das Gerät auf SNMP (sysDescr) antwortet | Geräte mit gesperrtem ICMP |
+
+- Bei allen Prüfarten außer „Nur SNMP“ bestimmt die gewählte Prüfung den Status. Ist eine SNMP-Community eingetragen und das Gerät online, werden zusätzlich Interfaces, Version und Sensoren gelesen, ohne den Status zu ändern. Community leer lassen = kein SNMP.
+- Das Hover-Fenster und **Rechtsklick → Ping / Prüfung** zeigen das Ergebnis der eingestellten Prüfart samt Detailtext (z. B. „HTTP 200 · Suchtext gefunden“).
+- Alarme (E-Mail, Telegram, WhatsApp) enthalten bei Ausfall den Grund (z. B. „[HTTP 503]“).
+- HTTPS-Zertifikate werden bewusst nicht validiert (selbstsignierte Zertifikate sind in Netzwerken üblich). Geprüft wird immer die IP/der Host des Geräts, nie eine frei wählbare URL.
+
+## SNMP-Standardabfragen (pro Gerät wählbar)
+
+Im Gerätedialog unter **SNMP-Standardabfragen** wählst du, welche Werte per SNMP gelesen werden. Sie erscheinen als Sensoren
+(Hover-Fenster, Rechtsklick → *Sensoren …*, Verlauf der letzten Stunde) und lassen sich mit Schwellwerten überwachen.
+**Abfragen testen** zeigt sofort die echten Werte des Geräts, ohne zu speichern. Nicht gewählte Abfragen werden nicht ausgeführt
+(schneller) und ihre alten Sensoren werden entfernt.
+
+| Abfrage | Sensor-Schlüssel | Quelle | Hinweis |
+|---|---|---|---|
+| CPU-Last | `cpu` | HOST-RESOURCES (hrProcessorLoad), Fallback UCD ssCpuIdle | Durchschnitt aller Kerne in % |
+| RAM | `mem` | hrStorage | Linux: „belegt = gesamt − verfügbar“ (wie `free`), ältere Agents: ohne Puffer/Cache |
+| Swap / virtueller Speicher | `swap` | hrStorage | Linux „Swap space“, Windows „Virtual Memory“; ohne Swap kein Sensor |
+| Festplatten / Partitionen | `disk<Nr>` | hrStorage (FixedDisk/Flash) | Belegung in % je Laufwerk, max. 8; tmpfs, /dev, /run, /snap und Mini-Laufwerke (< 8 MB) werden ausgeblendet |
+| Load Average | `load1`, `load5`, `load15` | UCD-SNMP (net-snmp) | Linux |
+| Prozesse | `procs` | hrSystemProcesses | Anzahl |
+| Betriebszeit | `uptime` | hrSystemUptime / sysUpTime | in Tagen |
+| Temperaturen | `temp`, `ctemp`, `ent*`, `lm*` | MikroTik, ENTITY-SENSOR-MIB, lm-sensors | wie bisher |
+
+- **Voreinstellung:** neue Geräte: CPU, RAM, Festplatten, Temperaturen. Bereits vorhandene Geräte behalten beim Update ihr bisheriges Verhalten (CPU, RAM, Temperaturen); Festplatten usw. musst du dort bei Bedarf anhaken.
+- **Schwellwerte:** *Standardregeln* legen jetzt auch `swap` > 80 % (10 min) und `disk*` > 90 % (10 min) an. Sensornamen mit Jokerzeichen, z. B. `disk*` für alle Laufwerke.
+- **Eigene Werte** (beliebige OID mit Einheit und Faktor) gibt es weiterhin unter *Sensoren …*.
+- Die SNMP-Community muss eingetragen sein; das Gerät muss SNMP erlauben (bei Linux: `snmpd` mit `view` auf `.1.3.6.1.2.1.25` und `.1.3.6.1.4.1.2021`, bei Windows der SNMP-Dienst).
+
+## Werte im Kartensymbol
+
+Unter jedem Gerät auf der Karte zeigt NetMon kleine Messwerte, z. B. **Ping 29 ms · CPU 38 % · RAM 8 % · Disk 20 %**.
+Über den Knopf **Werte** in der Kopfleiste wählst du, was angezeigt wird (Ping, CPU, RAM, Disk). Die Auswahl gilt pro Browser.
+
+- Werte erscheinen nur bei erreichbaren Geräten. CPU, RAM und Disk kommen aus den SNMP-Standardabfragen des Geräts (siehe oben), sind diese nicht aktiv, entfällt der jeweilige Wert.
+- **Disk** zeigt die höchste Belegung aller erfassten Laufwerke.
+- Farben: ab 75 % orange, ab 90 % rot (Ping: ab 100 ms orange, ab 200 ms rot).
+
+## Benutzergruppen
+
+**Einstellungen → Gruppen** (nur Administratoren). Eine Gruppe bündelt **Karten** und **Mitglieder**.
+
+- Die sichtbaren Karten eines eingeschränkten Benutzers sind seine **eigenen Karten (Benutzer → 🗂) plus die Karten aller seiner Gruppen**, jeweils mit allen Untermaps. Beispiel: Gruppe „Team A“ hat die Karte „Büro“, Anna ist Mitglied und hat zusätzlich die Karte „Rechenzentrum“ → Anna sieht beide.
+- Mitglieder lassen sich in der Gruppe (Mitgliederliste) oder beim Benutzer (🗂-Knopf → Gruppen) zuordnen.
+- „Alle Karten“ beim Benutzer hebt die Einschränkung auf, Administratoren sehen immer alles.
+- Gruppen mit Subnetzen in der IP-Verwaltung können erst gelöscht werden, wenn diese Subnetze gelöscht sind. Wird eine Karte oder ein Benutzer gelöscht, wird er aus den Gruppen entfernt.
+- Rollen (Betrachter, Operator, Administrator) gelten weiterhin pro Benutzer.
+
+## IP-Verwaltung
+
+Eigene Ansicht **IP-Verwaltung** in der Kopfleiste. Die Daten gehören einer **Gruppe**: alle Mitglieder sehen und verwalten dieselben Subnetze und Adressen gemeinsam.
+Verschiedene Gruppen sind strikt getrennt und dürfen dieselben Netze verwenden (z. B. 192.168.1.0/24 bei zwei Kunden).
+
+- **Rechte:** Betrachter lesen nur, Operatoren und Administratoren bearbeiten. Administratoren sehen alle Gruppen, alle anderen nur die eigenen. Änderungen anderer Mitglieder erscheinen automatisch (Aktualisierung alle 15 s); jeder Eintrag zeigt, wer ihn zuletzt geändert hat. Alle Änderungen stehen im Audit-Log.
+- **Subnetze:** Name, Netz (IPv4, /16 bis /32), VLAN, Gateway, Beschreibung. Subnetze einer Gruppe dürfen sich nicht überschneiden. Die Übersicht zeigt die Auslastung.
+- **Raster:** jede Adresse als Kästchen (bis /22): belegt, reserviert, DHCP-Pool, Gerät von der Karte, Gateway, Netz/Broadcast, frei. Klick auf ein Kästchen öffnet den Eintrag. Größere Subnetze (/16–/21) werden als Liste angezeigt. Der Filter findet IP, Hostname, MAC, Beschreibung.
+- **Adressen:** IP, Hostname, MAC (Formate `aa:bb:..`, `aa-bb-..`, `aabb.ccdd.eeff`), Status (Belegt / Reserviert / DHCP-Pool), Beschreibung. Doppelte MAC-Adressen im Subnetz werden gemeldet. **Ping** prüft eine Adresse.
+- **Geräte von der Karte** werden anhand ihrer IP automatisch als belegt erkannt. Namen siehst du nur für Geräte auf Karten, auf die du Zugriff hast.
+- **Nächste freie Adresse** (überspringt Gateway, Geräte, Einträge und beim letzten Scan aktive Adressen), **Bereich eintragen** (z. B. DHCP-Pool, max. 1024 Adressen).
+- **Scannen:** pingt alle Adressen eines Subnetzes bis /24 parallel. Antwortende Adressen bekommen einen grünen Punkt; aktive Adressen **ohne Eintrag** sind rot markiert (mögliche unbekannte Geräte). Benötigt `ping` (Paket `iputils-ping`).
+- **Import/Export (CSV):** `ip;hostname;mac;status;beschreibung`, Trennzeichen `;` `,` oder Tab, Kopfzeile erlaubt, vorhandene Adressen werden aktualisiert. Der Export lässt sich direkt wieder importieren.
+- Nur IPv4. IPv6 wird (noch) nicht unterstützt.
+
 ## Installation
 
 **Automatisch (Debian 12/13, Ubuntu 22.04/24.04):**
@@ -110,9 +185,9 @@ Administrator → **🌡 Schwellwerte** (oder im Sensoren-Fenster eines Geräts 
 - Regel = Gerät (oder *Alle Geräte*) · Sensor · `>` / `<` · Grenzwert · **Dauer (min)** · **Hysterese**.
 - **Dauer:** Alarm erst, wenn die Grenze *durchgehend* so lange verletzt wird („CPU dauerhaft über 90 % für 5 min“); 0 = sofort. Fällt der Wert zwischendurch zurück, beginnt die Zeit neu.
 - **Hysterese:** Entwarnung erst, wenn der Wert die Grenze um diesen Betrag unterschreitet (verhindert Flackern um den Grenzwert).
-- **Sensornamen:** `cpu`, `mem`, `temp`, `ctemp`, `ent*` (ENTITY-Sensoren), `lm*` (Linux), `x<ID>` (eigene Sensoren), `*` = alle; Jokerzeichen `*` und `?` erlaubt.
+- **Sensornamen:** `cpu`, `mem`, `swap`, `disk*`, `load1`/`load5`/`load15`, `procs`, `uptime`, `temp`, `ctemp`, `ent*` (ENTITY-Sensoren), `lm*` (Linux), `x<ID>` (eigene Sensoren), `*` = alle; Jokerzeichen `*` und `?` erlaubt.
 - Eine Regel für ein bestimmtes Gerät **ersetzt** die globale Regel mit gleichem Sensornamen.
-- *Standardregeln*: legt globale Vorschläge an (CPU/RAM > 90 % für 5 min, Temperaturen > 80 °C).
+- *Standardregeln*: legt globale Vorschläge an (CPU/RAM > 90 % für 5 min, Swap > 80 %, Festplatten > 90 % für 10 min, Temperaturen > 80 °C).
 - Bei Überschreitung: Alarm über alle aktiven Kanäle (Option „Sensor-Schwellwert überschritten“ unter 🚨 Alarme), Eintrag unter 🔔 Ereignisse, Gerät **orange** markiert, Wert im Hover-Fenster **rot mit ⚠**. Bei Entwarnung folgt eine zweite Nachricht mit der Dauer der Überschreitung. Stummgeschaltete Geräte (🔕) senden keine Nachricht, der Ereigniseintrag bleibt.
 
 ## Neu in Version 7: Interface-Schwellwerte

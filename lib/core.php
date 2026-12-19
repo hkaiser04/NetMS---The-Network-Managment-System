@@ -42,6 +42,23 @@ function db(){
       foreach($cols as $c){ try{ $p->exec("ALTER TABLE $tb ADD COLUMN $c"); }catch(PDOException $e){} }
     $p->exec("PRAGMA user_version=7");
   }
+  if((int)$p->query("PRAGMA user_version")->fetchColumn()<8){ // v8: Prüfart pro Gerät
+    foreach(['chk TEXT DEFAULT \'auto\'','chk_port INT DEFAULT 0','chk_path TEXT DEFAULT \'\'','chk_expect TEXT DEFAULT \'\'','chk_detail TEXT DEFAULT \'\''] as $c){ try{ $p->exec("ALTER TABLE devices ADD COLUMN $c"); }catch(PDOException $e){} }
+    $p->exec("PRAGMA user_version=8");
+  }
+  if((int)$p->query("PRAGMA user_version")->fetchColumn()<9){ // v9: wählbare SNMP-Standardabfragen
+    try{ $p->exec("ALTER TABLE devices ADD COLUMN snmp_checks TEXT DEFAULT 'cpu,mem,disk,temp'"); $p->exec("UPDATE devices SET snmp_checks='cpu,mem,temp'"); }catch(PDOException $e){} // bestehende Geräte behalten ihr bisheriges Verhalten
+    $p->exec("PRAGMA user_version=9");
+  }
+  if((int)$p->query("PRAGMA user_version")->fetchColumn()<10){ // v10: Benutzergruppen + IP-Verwaltung
+    $p->exec("CREATE TABLE IF NOT EXISTS ugroups(id INTEGER PRIMARY KEY,name TEXT UNIQUE COLLATE NOCASE,descr TEXT DEFAULT '')");
+    $p->exec("CREATE TABLE IF NOT EXISTS group_maps(group_id INT,map_id INT,PRIMARY KEY(group_id,map_id))");
+    $p->exec("CREATE TABLE IF NOT EXISTS user_groups(user_id INT,group_id INT,PRIMARY KEY(user_id,group_id))");
+    $p->exec("CREATE TABLE IF NOT EXISTS subnets(id INTEGER PRIMARY KEY,group_id INT,name TEXT,cidr TEXT,net INT,bits INT,vlan TEXT DEFAULT '',gateway TEXT DEFAULT '',descr TEXT DEFAULT '',scan_ts INT DEFAULT 0,alive TEXT DEFAULT '[]',created INT)");
+    $p->exec("CREATE INDEX IF NOT EXISTS subnets_g ON subnets(group_id)");
+    $p->exec("CREATE TABLE IF NOT EXISTS ips(id INTEGER PRIMARY KEY,subnet_id INT,ip TEXT,ipn INT,hostname TEXT DEFAULT '',mac TEXT DEFAULT '',status TEXT DEFAULT 'used',descr TEXT DEFAULT '',seen INT DEFAULT 0,upd INT,upd_by TEXT DEFAULT '',UNIQUE(subnet_id,ipn))");
+    $p->exec("PRAGMA user_version=10");
+  }
   if(!$p->query("SELECT COUNT(*) FROM maps")->fetchColumn()) $p->exec("INSERT INTO maps(id,name,parent_id,x,y) VALUES(1,'Hauptkarte',0,0,0)");
   return $p;
 }
@@ -75,13 +92,94 @@ function snmp_walk($d,$oid){
   $r=@$f($d['ip'],$d['community'],$oid,1500000,1); if(!$r) return [];
   $o=[]; foreach($r as $k=>$v){ $o[(int)substr(strrchr($k,'.'),1)]=trim($v,"\" "); } return $o;
 }
+// ---- Prüfarten: liefern [Antwortzeit ms | null, Detailtext] ----
+const CHECK_MODES=['auto','ping','tcp','http','https','dns','snmp'];
+function valid_host($h){ return $h!=='' && (filter_var($h,FILTER_VALIDATE_IP) || preg_match('/^[a-z0-9.-]+$/i',$h)); }
+function host_url($ip){ return filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_IPV6)?"[$ip]":$ip; }
+function ping_multi($ip,$n=3){ // 3 ICMP-Pakete: online, wenn mindestens eines beantwortet wird
+  if(!valid_host($ip)) return [null,'ungültige Adresse'];
+  $out=[]; exec('ping -c '.(int)$n.' -i 0.2 -W 1 '.escapeshellarg($ip).' 2>&1',$out,$rc);
+  if($rc===2){ $out=[]; exec('ping -c '.(int)$n.' -W 1 '.escapeshellarg($ip).' 2>&1',$out,$rc); } // Systeme ohne -i 0.2 für Nicht-root
+  if($rc===127){ $ms=ping_host($ip); return [$ms,$ms===null?'keine Antwort (ping nicht installiert, TCP-Ersatzprüfung)':'ping nicht installiert, TCP-Ersatzprüfung']; }
+  $t=implode("\n",$out);
+  $loss=preg_match('/(\d+(?:\.\d+)?)% packet loss/',$t,$m)?(float)$m[1]:100.0;
+  $avg=preg_match('#= [\d.]+/([\d.]+)/#',$t,$m2)?(float)$m2[1]:null;
+  if($loss>=100||$avg===null) return [null,'keine Antwort (100 % Paketverlust)'];
+  return [$avg,round($loss).' % Paketverlust'];
+}
+function tcp_check($ip,$port){
+  $port=(int)$port; if(!valid_host($ip)||$port<1||$port>65535) return [null,'Port fehlt oder ungültig'];
+  $t=microtime(true); $f=@fsockopen($ip,$port,$en,$es,2.0);
+  if($f){ fclose($f); return [round((microtime(true)-$t)*1000,1),"TCP-Port $port offen"]; }
+  return [null,"TCP-Port $port: ".($en===111?'Verbindung abgelehnt':($es?:'Zeitüberschreitung'))];
+}
+function http_check($d,$tls){
+  $ip=$d['ip']; $port=(int)($d['chk_port']?:($tls?443:80)); $kw=(string)($d['chk_expect']??'');
+  $path=preg_replace('/[^\x21-\x7e]/','',(string)($d['chk_path']??'')); if($path===''||$path[0]!=='/') $path='/'.$path;
+  if(!valid_host($ip)||$port<1||$port>65535) return [null,'ungültige Adresse oder Port'];
+  $lbl=$tls?'HTTPS':'HTTP';
+  $ctx=stream_context_create(['ssl'=>['verify_peer'=>false,'verify_peer_name'=>false,'capture_peer_cert'=>true,'SNI_enabled'=>true,'peer_name'=>$ip]]);
+  $t=microtime(true);
+  $f=@stream_socket_client(($tls?'ssl':'tcp').'://'.host_url($ip).":$port",$en,$es,3,STREAM_CLIENT_CONNECT,$ctx);
+  if(!$f) return [null,"$lbl-Port $port: ".($es?:'keine Verbindung')];
+  stream_set_timeout($f,3);
+  fwrite($f,"GET $path HTTP/1.1\r\nHost: $ip\r\nUser-Agent: NetMon\r\nAccept: */*\r\nConnection: close\r\n\r\n");
+  $resp='';
+  while(!feof($f)&&strlen($resp)<65536){ $c=fread($f,8192); if($c===''||$c===false) break; $resp.=$c; if($kw===''&&strpos($resp,"\r\n")!==false) break; }
+  $ms=round((microtime(true)-$t)*1000,1);
+  $cert=null; if($tls&&function_exists('openssl_x509_parse')){ $pc=stream_context_get_params($f)['options']['ssl']['peer_certificate']??null; $cert=$pc?@openssl_x509_parse($pc):null; }
+  fclose($f);
+  if(!preg_match('#^HTTP/\d(?:\.\d)? (\d{3})#',$resp,$m)) return [null,"$lbl: keine gültige Antwort"];
+  $code=(int)$m[1]; $det="$lbl $code";
+  if($cert&&!empty($cert['validTo_time_t'])){ $days=(int)floor(($cert['validTo_time_t']-time())/86400);
+    $det.=' · Zertifikat bis '.date('d.m.Y',$cert['validTo_time_t']).($days<0?' (ABGELAUFEN)':($days<=14?" (noch $days Tage)":'')); }
+  if($code<200||$code>=400) return [null,$det];
+  if($kw!==''){ $body=strpos($resp,"\r\n\r\n")!==false?substr($resp,strpos($resp,"\r\n\r\n")+4):$resp;
+    if(stripos($body,$kw)===false) return [null,$det.' · Suchtext "'.(preg_match('/^.{0,30}/su',$kw,$mm)?$mm[0]:'').'" nicht gefunden']; $det.=' · Suchtext gefunden'; }
+  return [$ms,$det];
+}
+function dns_check($d){ // DNS-Anfrage (A-Record) direkt an das Gerät: online, wenn es die Anfrage beantwortet
+  $ip=$d['ip']; $port=(int)($d['chk_port']?:53); $name=trim((string)($d['chk_path']??'')); if($name==='') $name='example.com';
+  if(!valid_host($ip)||$port<1||$port>65535||!preg_match('/^[a-z0-9._-]+$/i',$name)) return [null,'ungültige Eingabe'];
+  $id=random_int(0,65535); $q=pack('nnnnnn',$id,0x0100,1,0,0,0);
+  foreach(explode('.',trim($name,'.')) as $l){ if($l===''||strlen($l)>63) return [null,'ungültiger DNS-Name']; $q.=chr(strlen($l)).$l; }
+  $q.="\0".pack('nn',1,1);
+  $t=microtime(true); $f=@stream_socket_client('udp://'.host_url($ip).":$port",$en,$es,2);
+  if(!$f) return [null,'DNS: '.($es?:'UDP-Fehler')];
+  stream_set_timeout($f,2); fwrite($f,$q); $r=fread($f,1024); fclose($f);
+  if($r===false||strlen($r)<12) return [null,'DNS: keine Antwort'];
+  $a=unpack('nid/nflags/nqd/nan',$r); $ms=round((microtime(true)-$t)*1000,1);
+  if($a['id']!==$id) return [null,'DNS: ungültige Antwort'];
+  $rc=$a['flags']&15; if($rc!==0) return [null,"DNS-Fehlercode $rc für $name"];
+  if($a['an']<1) return [null,"DNS antwortet, aber ohne Eintrag für $name"];
+  return [$ms,"DNS löst $name auf ({$a['an']} Eintrag/Einträge)"];
+}
+function snmp_check($d){
+  if(empty($d['community'])) return [null,'keine SNMP-Community eingetragen'];
+  if(!function_exists('snmp2_get')) return [null,'PHP-SNMP-Erweiterung fehlt'];
+  $t=microtime(true); $r=snmp_get($d,'1.3.6.1.2.1.1.1.0');
+  return $r===null?[null,'keine SNMP-Antwort']:[round((microtime(true)-$t)*1000,1),'SNMP antwortet'];
+}
+function run_check($d,$mode=null){
+  $mode=$mode?:($d['chk']??'auto'); if(!in_array($mode,CHECK_MODES,true)) $mode='auto';
+  switch($mode){
+    case 'ping':  return ping_multi($d['ip'],3);
+    case 'tcp':   return tcp_check($d['ip'],$d['chk_port']??0);
+    case 'http':  return http_check($d,false);
+    case 'https': return http_check($d,true);
+    case 'dns':   return dns_check($d);
+    case 'snmp':  return snmp_check($d);
+    default: $ms=ping_host($d['ip']); return [$ms,$ms===null?'keine Antwort':''];
+  }
+}
 function poll_device($d){
-  $ms=ping_host($d['ip']); $now=time(); $up=$ms!==null;
+  $mode=$d['chk']?:'auto'; $strict=$mode!=='auto'; // auto = Ping, SNMP kann ein Gerät zusätzlich als online einstufen
+  [$ms,$det]=run_check($d,$mode); $now=time(); $up=$ms!==null;
   $ver=$d['sw_version']; $descr=$d['descr'];
-  if($d['community'] && ($up || function_exists('snmp2_get'))){
+  if($d['community'] && ($strict ? $up : ($up || function_exists('snmp2_get')))){
     $sd=snmp_get($d,'1.3.6.1.2.1.1.1.0');
     if($sd!==null){
-      $up=true; $descr=$sd;
+      if(!$strict){ $up=true; if($ms===null) $det='nur SNMP antwortet (Ping blockiert?)'; } $descr=$sd;
       $ros=snmp_get($d,'1.3.6.1.4.1.14988.1.1.4.4.0'); // MikroTik RouterOS
       if($ros) $ver='RouterOS '.$ros;
       elseif(preg_match('/(?:Version|version|v)\s*([\w.\-()]+)/',$sd,$m)) $ver=$m[1];
@@ -118,13 +216,13 @@ function poll_device($d){
   if($d['last_poll'] && (int)$d['status']!==($up?1:0)) q("INSERT INTO events(ts,device_id,msg) VALUES(?,?,?)",[$now,$d['id'],$d['name'].($up?' ist wieder erreichbar':' ist ausgefallen')]);
   $fails=$up?0:(int)$d['fails']+1; $al=(int)$d['alerted']; $ac=alert_cfg(); $mute=(int)$d['alert_off'];
   if(!$up && !$al && $fails>=max(1,(int)$ac['after'])){ $al=1;
-    if(!$mute&&!empty($ac['events']['down'])) notify('🔴 AUSFALL: '.$d['name'],$d['name'].' ('.$d['ip'].') antwortet nicht mehr'.($d['last_seen']?' (letzte Antwort: '.date('d.m.Y H:i',$d['last_seen']).')':'').'.',$d['id'],'down'); }
+    if(!$mute&&!empty($ac['events']['down'])) notify('🔴 AUSFALL: '.$d['name'],$d['name'].' ('.$d['ip'].') antwortet nicht mehr'.($strict&&$det?' ['.$det.']':'').($d['last_seen']?' (letzte Antwort: '.date('d.m.Y H:i',$d['last_seen']).')':'').'.',$d['id'],'down'); }
   elseif($up && $al){ $al=0;
     if(!$mute&&!empty($ac['events']['up'])) notify('🟢 WIEDER ERREICHBAR: '.$d['name'],$d['name'].' ('.$d['ip'].') ist wieder erreichbar'.($d['last_seen']?'. Ausfalldauer ca. '.fmt_dur($now-$d['last_seen']).'.':'.'),$d['id'],'up'); }
   q("UPDATE devices SET fails=?,alerted=? WHERE id=?",[$fails,$al,$d['id']]);
   if(rand(1,100)==1){ q("DELETE FROM history WHERE ts<?",[$now-7*86400]); q("DELETE FROM events WHERE ts<?",[$now-30*86400]); q("DELETE FROM shist WHERE ts<?",[$now-7*86400]); q("DELETE FROM audit WHERE ts<?",[$now-180*86400]); }
-  q("UPDATE devices SET status=?,ping_ms=?,sw_version=?,descr=?,last_poll=?,last_seen=CASE WHEN ?=1 THEN ? ELSE last_seen END WHERE id=?",
-    [$up?1:0,$ms,$ver,$descr,$now,$up?1:0,$now,$d['id']]);
+  q("UPDATE devices SET status=?,ping_ms=?,sw_version=?,descr=?,last_poll=?,last_seen=CASE WHEN ?=1 THEN ? ELSE last_seen END,chk_detail=? WHERE id=?",
+    [$up?1:0,$ms,$ver,$descr,$now,$up?1:0,$now,$det,$d['id']]);
 }
 function poll_stale($max=10){
   $lock=fopen(DATA.'/poll.lock','c'); if(!flock($lock,LOCK_EX|LOCK_NB)) return;
@@ -166,26 +264,88 @@ function set_sensor($id,$k,$name,$v,$unit){
   q("INSERT INTO shist VALUES(?,?,?,?)",[$id,$k,$now,$v]);
   check_thresholds($id,$k,$name,$v,$unit,$now);
 }
+// ---- SNMP-Standardabfragen (pro Gerät wählbar) ----
+const SNMP_QUERIES=['cpu'=>'CPU-Last','mem'=>'RAM','swap'=>'Swap / virtueller Speicher','disk'=>'Festplatten / Partitionen','load'=>'Load Average','procs'=>'Prozesse','uptime'=>'Betriebszeit','temp'=>'Temperaturen'];
+const SNMP_DEF_NEW='cpu,mem,disk,temp';
+function snmp_sel_parse($s){ $a=is_array($s)?$s:explode(',',(string)$s); return array_values(array_intersect(array_keys(SNMP_QUERIES),array_map('trim',array_map('strval',$a)))); }
+function snmp_ticks($v){ // Timeticks (1/100 s) aus verschiedenen Ausgabeformaten
+  $v=trim((string)$v); if($v==='') return null;
+  if(preg_match('/\((\d+)\)/',$v,$m)) return (float)$m[1];
+  if(is_numeric($v)) return (float)$v;
+  if(preg_match('/^(?:(\d+)\s*days?,\s*)?(\d+):(\d+):(\d+)(?:\.(\d+))?/i',$v,$m)) return (((int)$m[1]*86400)+(int)$m[2]*3600+(int)$m[3]*60+(int)$m[4])*100;
+  return null;
+}
+function fmt_size($b){ $u=['B','KB','MB','GB','TB']; $i=0; while($b>=1024&&$i<4){ $b/=1024; $i++; } return round($b,$i>1?1:0).' '.$u[$i]; }
+// Liefert [[k,name,wert,einheit],...] ohne zu speichern, dazu Meta-Infos
+function collect_sensors($d,$sel){
+  $num=fn($x)=>is_numeric($x=trim((string)$x))?(float)$x:null; $rows=[]; $meta=['storage'=>false];
+  $add=function($k,$n,$v,$u) use(&$rows){ if($v!==null) $rows[]=[$k,$n,round((float)$v,2),$u]; };
+  if(in_array('cpu',$sel,true)){ // HOST-RESOURCES (auch MikroTik/Windows), Fallback UCD ssCpuIdle
+    $cpu=array_filter(array_map($num,snmp_walk($d,'1.3.6.1.2.1.25.3.3.1.2')),fn($x)=>$x!==null);
+    if($cpu) $add('cpu','CPU-Last',array_sum($cpu)/count($cpu),'%');
+    elseif(($i=$num(snmp_get($d,'1.3.6.1.4.1.2021.11.11.0')))!==null) $add('cpu','CPU-Last',100-$i,'%');
+  }
+  if(array_intersect(['mem','swap','disk'],$sel)){ // HOST-RESOURCES-MIB hrStorage
+    $ty=snmp_walk($d,'1.3.6.1.2.1.25.2.3.1.2');
+    if($ty){ $meta['storage']=true;
+      $ds=snmp_walk($d,'1.3.6.1.2.1.25.2.3.1.3'); $au=snmp_walk($d,'1.3.6.1.2.1.25.2.3.1.4'); $sz=snmp_walk($d,'1.3.6.1.2.1.25.2.3.1.5'); $us=snmp_walk($d,'1.3.6.1.2.1.25.2.3.1.6');
+      $kind=function($t){
+        if(stripos($t,'hrStorageRam')!==false&&stripos($t,'hrStorageRamDisk')===false) return 'ram';
+        if(stripos($t,'hrStorageVirtualMemory')!==false) return 'virt';
+        if(stripos($t,'hrStorageFixedDisk')!==false) return 'disk';
+        if(stripos($t,'hrStorageFlashMemory')!==false) return 'flash';
+        if(preg_match('/25\.2\.1\.(\d+)$/',$t,$m)) return [2=>'ram',3=>'virt',4=>'disk',9=>'flash'][(int)$m[1]]??'other';
+        return 'other'; };
+      $bytes=fn($i,$f)=>isset($f[$i],$au[$i])?(float)$f[$i]*(float)$au[$i]:null;
+      $isWin=stripos((string)($d['descr']??''),'windows')!==false;
+      if(!$isWin && in_array('swap',$sel,true) && !($d['descr']??'')) $isWin=stripos((string)snmp_get($d,'1.3.6.1.2.1.1.1.0'),'windows')!==false;
+      $ramDone=$swapDone=false; $nd=0;
+      foreach($ty as $i=>$t){ $k=$kind($t); $tot=$bytes($i,$sz); $use=$bytes($i,$us); $name=trim($ds[$i]??'');
+        if($tot===null||$use===null||$tot<=0) continue;
+        if($k==='ram' && !$ramDone && in_array('mem',$sel,true)){ $ramDone=true;
+          $avail=null; foreach($ds as $j=>$dj) if(preg_match('/^available memory$/i',trim($dj))&&($b=$bytes($j,$sz))>0) $avail=$b;
+          if($avail!==null) $use=$tot-$avail; // Linux (net-snmp >= 5.9): belegt = gesamt - verfügbar, wie 'free'
+          else foreach($ds as $j=>$dj) if(preg_match('/^(memory buffers|cached memory)$/i',trim($dj))&&($b=$bytes($j,$us))!==null) $use-=$b; // ältere Agents: Puffer/Cache abziehen
+          $add('mem','RAM-Auslastung',max(0,$use)/$tot*100,'%'); }
+        elseif($k==='virt' && !$swapDone && in_array('swap',$sel,true)){
+          if(preg_match('/swap|auslagerung|paging|pagefile/i',$name)){ $swapDone=true; $add('swap','Swap-Auslastung',$use/$tot*100,'%'); }
+          elseif($isWin&&preg_match('/virtual|virtuell/i',$name)){ $swapDone=true; $add('swap','Virtueller Speicher',$use/$tot*100,'%'); } }
+        elseif(($k==='disk'||$k==='flash') && in_array('disk',$sel,true) && $nd<8){
+          if($tot<8*1048576||preg_match('#^/(dev|proc|sys|run|snap|var/lib/docker)(/|$)#',$name)||preg_match('/tmpfs|overlay|squashfs/i',$name)) continue; // Pseudo-/Mini-Laufwerke ausblenden
+          $short=preg_replace('/\s+Label:.*$/i','',$name)?:"Laufwerk $i"; $nd++;
+          $add("disk$i",'Disk '.$short.' ('.fmt_size($tot).')',$use/$tot*100,'%'); }
+      }
+    }
+  }
+  if(in_array('load',$sel,true)){ $ld=snmp_walk($d,'1.3.6.1.4.1.2021.10.1.3'); // UCD-SNMP laLoad
+    foreach([1=>'load1',2=>'load5',3=>'load15'] as $i=>$k) if(isset($ld[$i])) $add($k,'Load '.[1=>'1',2=>'5',3=>'15'][$i].' min',$num($ld[$i]),''); }
+  if(in_array('procs',$sel,true)) $add('procs','Prozesse',$num(snmp_get($d,'1.3.6.1.2.1.25.1.6.0')),'');
+  if(in_array('uptime',$sel,true)){ $t=snmp_ticks(snmp_get($d,'1.3.6.1.2.1.25.1.1.0')); if($t===null) $t=snmp_ticks(snmp_get($d,'1.3.6.1.2.1.1.3.0'));
+    if($t!==null) $add('uptime','Betriebszeit',$t/100/86400,'Tage'); }
+  if(in_array('temp',$sel,true)){ // MikroTik, ENTITY-SENSOR-MIB, LM-SENSORS
+    foreach(['1.3.6.1.4.1.14988.1.1.3.10.0'=>['temp','Temperatur'],'1.3.6.1.4.1.14988.1.1.3.11.0'=>['ctemp','CPU-Temperatur']] as $oid=>[$k,$n])
+      if(($v=$num(snmp_get($d,$oid)))!==null) $add($k,$n,$v/10,'°C');
+    $types=snmp_walk($d,'1.3.6.1.2.1.99.1.1.1.1'); $c=0;
+    if($types){ $vals=snmp_walk($d,'1.3.6.1.2.1.99.1.1.1.4'); $nm=snmp_walk($d,'1.3.6.1.2.1.47.1.1.1.1.7');
+      foreach($types as $i=>$t) if(($t==8||stripos($t,'celsius')!==false)&&isset($vals[$i])&&$c++<4) $add("ent$i",$nm[$i]??"Sensor $i",$num($vals[$i]),'°C'); }
+    $lm=snmp_walk($d,'1.3.6.1.4.1.2021.13.16.2.1.3'); $ln=snmp_walk($d,'1.3.6.1.4.1.2021.13.16.2.1.2'); $c=0;
+    foreach($lm as $i=>$v) if($c++<4) $add("lm$i",$ln[$i]??"Temp $i",$num($v)/1000,'°C');
+  }
+  return [$rows,$meta];
+}
 function poll_sensors($d){
   $id=$d['id']; $num=fn($x)=>is_numeric($x=trim((string)$x))?(float)$x:null;
-  // CPU: HOST-RESOURCES (auch MikroTik), Fallback UCD ssCpuIdle
-  $cpu=array_filter(array_map($num,snmp_walk($d,'1.3.6.1.2.1.25.3.3.1.2')),fn($x)=>$x!==null);
-  if($cpu) set_sensor($id,'cpu','CPU-Last',array_sum($cpu)/count($cpu),'%');
-  elseif(($i=$num(snmp_get($d,'1.3.6.1.4.1.2021.11.11.0')))!==null) set_sensor($id,'cpu','CPU-Last',100-$i,'%');
-  // RAM: hrStorageRam
-  $ty=snmp_walk($d,'1.3.6.1.2.1.25.2.3.1.2');
-  foreach($ty as $i=>$t) if(preg_match('/hrStorageRam|25\.2\.1\.2$/',$t)){
-    $sz=$num(snmp_get($d,"1.3.6.1.2.1.25.2.3.1.5.$i")); $us=$num(snmp_get($d,"1.3.6.1.2.1.25.2.3.1.6.$i"));
-    if($sz>0&&$us!==null) set_sensor($id,'mem','RAM-Auslastung',$us/$sz*100,'%'); break; }
-  // Temperatur: MikroTik, ENTITY-SENSOR-MIB, LM-SENSORS
-  foreach(['1.3.6.1.4.1.14988.1.1.3.10.0'=>['temp','Temperatur'],'1.3.6.1.4.1.14988.1.1.3.11.0'=>['ctemp','CPU-Temperatur']] as $oid=>[$k,$n])
-    if(($v=$num(snmp_get($d,$oid)))!==null) set_sensor($id,$k,$n,$v/10,'°C');
-  $types=snmp_walk($d,'1.3.6.1.2.1.99.1.1.1.1'); $c=0;
-  if($types){ $vals=snmp_walk($d,'1.3.6.1.2.1.99.1.1.1.4'); $nm=snmp_walk($d,'1.3.6.1.2.1.47.1.1.1.1.7');
-    foreach($types as $i=>$t) if(($t==8||stripos($t,'celsius')!==false)&&isset($vals[$i])&&$c++<4) set_sensor($id,"ent$i",$nm[$i]??"Sensor $i",$num($vals[$i]),'°C'); }
-  $lm=snmp_walk($d,'1.3.6.1.4.1.2021.13.16.2.1.3'); $ln=snmp_walk($d,'1.3.6.1.4.1.2021.13.16.2.1.2'); $c=0;
-  foreach($lm as $i=>$v) if($c++<4) set_sensor($id,"lm$i",$ln[$i]??"Temp $i",$num($v)/1000,'°C');
-  // eigene Sensoren
+  $sel=snmp_sel_parse($d['snmp_checks']??'cpu,mem,temp');
+  [$rows,$meta]=collect_sensors($d,$sel);
+  foreach($rows as [$k,$n,$v,$u]) set_sensor($id,$k,$n,$v,$u);
+  // abgewählte Abfragen: alte Sensoren samt Schwellwert-Zuständen entfernen
+  foreach(['cpu'=>['cpu'],'mem'=>['mem'],'swap'=>['swap'],'disk'=>['disk%'],'load'=>['load%'],'procs'=>['procs'],'uptime'=>['uptime'],'temp'=>['temp','ctemp','ent%','lm%']] as $g=>$ks)
+    if(!in_array($g,$sel,true)) foreach($ks as $k){ q("DELETE FROM sensors WHERE device_id=? AND k LIKE ?",[$id,$k]); q("DELETE FROM tstate WHERE device_id=? AND k LIKE ?",[$id,$k]); }
+  if(in_array('disk',$sel,true)&&$meta['storage']){ // verschwundene Laufwerke entfernen
+    $keep=[]; foreach($rows as $r) if(strncmp($r[0],'disk',4)===0) $keep[]=$r[0];
+    $ph=$keep?' AND k NOT IN ('.implode(',',array_fill(0,count($keep),'?')).')':'';
+    q("DELETE FROM sensors WHERE device_id=? AND k LIKE 'disk%'$ph",array_merge([$id],$keep)); q("DELETE FROM tstate WHERE device_id=? AND k LIKE 'disk%'$ph",array_merge([$id],$keep)); }
+  // eigene Sensoren (per OID)
   foreach(q("SELECT * FROM csensors WHERE device_id=?",[$id])->fetchAll(PDO::FETCH_ASSOC) as $s)
     if(($v=$num(snmp_get($d,$s['oid'])))!==null) set_sensor($id,'x'.$s['id'],$s['name'],$v*$s['factor'],$s['unit']);
 }
@@ -530,8 +690,45 @@ function subtree_maps($roots){ // zugewiesene Karten + alle ihre Untermaps
   foreach($par as $id=>$p){ $c=(int)$id; $n=0; while($c&&$n++<50){ if(in_array($c,$roots,true)){ $ok[]=(int)$id; break; } $c=(int)($par[$c]??0); } }
   return $ok;
 }
-function allowed_maps($u){
+function allowed_maps($u){ // eigene Karten + Karten aller Gruppen des Benutzers
   if(($u['role']??'')==='admin'||!empty($u['all_maps'])||!isset($u['all_maps'])) return null;
-  return subtree_maps(q("SELECT map_id FROM user_maps WHERE user_id=?",[$u['id']])->fetchAll(PDO::FETCH_COLUMN));
+  $own=q("SELECT map_id FROM user_maps WHERE user_id=?",[$u['id']])->fetchAll(PDO::FETCH_COLUMN);
+  $grp=q("SELECT map_id FROM group_maps WHERE group_id IN (SELECT group_id FROM user_groups WHERE user_id=?)",[$u['id']])->fetchAll(PDO::FETCH_COLUMN);
+  return subtree_maps(array_merge($own,$grp));
+}
+
+// ---- IP-Verwaltung (IPAM), IPv4 ----
+function ipv4n($ip){ return filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4)?(int)sprintf('%u',ip2long($ip)):null; }
+function n2ip($n){ return long2ip((int)$n); }
+function parse_cidr($c){ // '10.0.0.5/24' -> [netzadresse, bits, '10.0.0.0/24'] ; erlaubt /16 bis /32
+  if(!preg_match('#^(\d{1,3}(?:\.\d{1,3}){3})/(\d{1,2})$#',trim((string)$c),$m)) return null;
+  $n=ipv4n($m[1]); $b=(int)$m[2]; if($n===null||$b<16||$b>32) return null;
+  $net=$n&((0xFFFFFFFF<<(32-$b))&0xFFFFFFFF); return [$net,$b,n2ip($net).'/'.$b];
+}
+function subnet_span($s){ // [erste, letzte, erste nutzbare, letzte nutzbare, nutzbare Anzahl]
+  $size=1<<(32-(int)$s['bits']); $f=(int)$s['net']; $l=$f+$size-1;
+  if($s['bits']<=30) return [$f,$l,$f+1,$l-1,$size-2]; return [$f,$l,$f,$l,$size];
+}
+function norm_mac($m){ $m=trim((string)$m); if($m==='') return ''; $h=strtolower(preg_replace('/[:.\-\s]/','',$m)); if(!preg_match('/^[0-9a-f]{12}$/',$h)) return null; return implode(':',str_split($h,2)); } // '' = keine MAC, null = ungültig
+function ping_sweep($ips,$conc=40){ // parallele Pings, liefert die antwortenden Adressen
+  $alive=[]; $run=[]; $queue=array_values($ips); $dn=['file','/dev/null','w'];
+  while($queue||$run){
+    while($queue&&count($run)<$conc){ $ip=array_shift($queue); $pr=@proc_open(['ping','-c','1','-W','1','-n',$ip],[1=>$dn,2=>$dn],$pipes); if(is_resource($pr)) $run[$ip]=$pr; }
+    foreach($run as $ip=>$pr){ $st=proc_get_status($pr); if(!$st['running']){ if($st['exitcode']===0) $alive[]=$ip; proc_close($pr); unset($run[$ip]); } }
+    usleep(20000);
+  }
+  return $alive;
+}
+function subnet_taken($s){ // alle belegten Adressen als Menge: ipn => Quelle
+  $t=[]; foreach(q("SELECT ipn,status FROM ips WHERE subnet_id=?",[$s['id']])->fetchAll(PDO::FETCH_ASSOC) as $r) $t[(int)$r['ipn']]=$r['status'];
+  [$f,$l]=subnet_span($s);
+  foreach(q("SELECT ip FROM devices")->fetchAll(PDO::FETCH_COLUMN) as $ip){ $n=ipv4n($ip); if($n!==null&&$n>=$f&&$n<=$l&&!isset($t[$n])) $t[$n]='device'; }
+  if($s['gateway']!==''&&($g=ipv4n($s['gateway']))!==null&&!isset($t[$g])) $t[$g]='gateway';
+  return $t;
+}
+function subnet_stats($s,$taken=null){
+  $taken=$taken??subnet_taken($s); [, ,$uf,$ul,$tot]=subnet_span($s); $c=['used'=>0,'reserved'=>0,'dhcp'=>0,'device'=>0,'gateway'=>0];
+  foreach($taken as $n=>$st) if($n>=$uf&&$n<=$ul&&isset($c[$st])) $c[$st]++;
+  $used=array_sum($c); return $c+['total'=>$tot,'taken'=>$used,'pct'=>$tot?round($used/$tot*100):0];
 }
 @date_default_timezone_set(app_tz());

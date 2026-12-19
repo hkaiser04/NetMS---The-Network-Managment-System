@@ -104,6 +104,7 @@ svg#lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .win .b{display:grid;gap:9px;padding:16px 18px}
 .win .b>b{margin-top:8px;padding-bottom:3px;border-bottom:1px solid var(--line2);font-size:13px}
 .win label{display:grid;grid-template-columns:140px 1fr;gap:10px;align-items:center}
+.qg{display:flex;flex-wrap:wrap;gap:6px 18px}.win .qg label{display:flex;grid-template-columns:none;gap:6px;align-items:center;cursor:pointer}
 .win .row{display:flex;align-items:center;gap:6px}.win .row>input:not([type=checkbox]),.win .row>select{flex:1}
 .win .ft{position:sticky;bottom:0;display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;background:var(--surface);border-top:1px solid var(--line2)}
 .win pre{margin:0;max-height:50vh;overflow:auto;padding:10px 12px;border-radius:8px;background:#0b1520;color:#c8f0d0;white-space:pre-wrap;font:12.5px/1.5 ui-monospace,Consolas,"Cascadia Mono",monospace}
@@ -137,11 +138,47 @@ svg#lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .rule{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:3px 0;padding:6px 8px;border:1px solid var(--line);border-radius:8px}
 @media (max-width:760px){#bar{padding:8px 10px}.win{min-width:0;width:calc(100vw - 16px)}.win label{grid-template-columns:1fr;gap:4px}#dash{padding:12px}.health{grid-template-columns:1fr;padding:16px 18px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* Werte im Kartensymbol */
+.n .vals{width:150px;margin:3px 0 0 -33px;display:flex;flex-wrap:wrap;justify-content:center;gap:2px 3px;pointer-events:none}
+.vc{padding:0 5px;border-radius:5px;border:1px solid var(--line);background:var(--lblbg);color:var(--ink);font-size:10.5px;line-height:15px;white-space:nowrap}
+.vc.w{color:var(--warn);border-color:var(--warn)}.vc.b{color:var(--bad);border-color:var(--bad);font-weight:600}
+.vm{display:flex;gap:8px;align-items:center;padding:6px 14px;cursor:pointer;white-space:nowrap}.vm:hover{background:var(--surface2)}.vm-h{padding:4px 14px 8px;max-width:250px;font-size:12px;color:var(--muted);white-space:normal}
+/* Gruppen / Auswahllisten */
+.pick{max-height:26vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+.win label.chk{display:flex;grid-template-columns:none;gap:8px;align-items:center;padding:2px 0;cursor:pointer}
+.tb{width:100%;border-collapse:collapse}.tb th,.tb td{padding:6px 8px;border-bottom:1px solid var(--line2);text-align:left;vertical-align:top}.tb th{font-size:12px;color:var(--muted);font-weight:600}
+/* IP-Verwaltung */
+#ipam{display:none;flex:1;overflow:auto;padding:22px 26px;background:var(--bg)}
+.ip-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px}.ip-head h2{margin:0 8px 0 0;font-size:22px;font-weight:650}
+.ip-cols{display:grid;grid-template-columns:minmax(230px,310px) minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:900px){.ip-cols{grid-template-columns:1fr}#ipam{padding:12px}}
+.ip-list{display:grid;gap:8px}
+.sn{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);cursor:pointer}.sn:hover{border-color:var(--unk)}.sn.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.sn b{display:block}.sn .m{font-size:12px;color:var(--muted)}
+.ubar{height:6px;border-radius:3px;background:var(--surface2);overflow:hidden;margin:6px 0 3px}.ubar i{display:block;height:100%;background:var(--accent)}.ubar.w i{background:var(--warn)}.ubar.b i{background:var(--bad)}
+.ip-main{border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:16px 18px;min-width:0}
+.ip-t{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}.ip-t h3{margin:0;font-size:18px}.ip-act{display:flex;gap:6px;flex-wrap:wrap;align-items:flex-start}
+.mono{font-family:ui-monospace,Consolas,monospace;font-size:.92em;color:var(--muted)}
+.ip-stats{display:flex;gap:6px 14px;flex-wrap:wrap;margin:12px 0 4px;font-size:12.5px}.ip-stats span{display:inline-flex;align-items:center;gap:6px}
+.ip-stats i,.ic2.sw{display:inline-block;width:12px;height:12px;border-radius:4px;border:1px solid var(--line)}
+.ip-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(40px,1fr));gap:4px;margin-top:10px}
+.ic2{height:28px;display:grid;place-items:center;border-radius:6px;font-size:11px;border:1px solid var(--line);background:var(--surface2);color:var(--muted);cursor:pointer;position:relative;user-select:none}
+.ic2:hover{border-color:var(--accent);color:var(--ink)}
+.ic2.used{background:var(--accent-soft);border-color:var(--accent);color:var(--ink)}
+.ic2.reserved{background:var(--warn-soft);border-color:var(--warn);color:var(--ink)}
+.ic2.dhcp{background:var(--line2);border-color:var(--unk);color:var(--ink)}
+.ic2.dev{background:var(--ok-soft);border-color:var(--ok);color:var(--ink);font-weight:600}
+.ic2.gw,.ic2.net{background:var(--surface);border-style:dashed;color:var(--ink);cursor:default}
+.ic2.unk{background:var(--bad-soft);border-color:var(--bad);color:var(--bad)}
+.ic2.al::after{content:"";position:absolute;right:2px;top:2px;width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.ip-filter{display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap}.ip-filter input{flex:1;min-width:160px}
+.ip-tbl{overflow:auto;margin-top:10px}.ip-tbl tr.r{cursor:pointer}.ip-tbl tr.r:hover td{background:var(--surface2)}
 </style>
 </head><body>
-<header id="bar"><div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2.4"/><circle cx="5" cy="18" r="2.4"/><circle cx="19" cy="18" r="2.4"/><path d="M12 7.4 6.2 16M12 7.4 17.8 16M7.4 18h9.2"/></svg>NetMon</div><div class="seg"><button id="vmap" class="on" onclick="view('map')"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 6.5v13L9 17l6 3 6-2.5v-13L15 7z"/><path d="M9 4v13M15 7v13"/></svg>Karte</button><button id="vdash" onclick="view('dash')"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Dashboard</button></div><button onclick="mapMenu(event)" title="Karte wechseln"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>Karten<svg class="i only" style="margin-left:4px;width:14px;height:14px" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span id="crumb"></span><span class="sp"></span><button class="adm" onclick="editDev()"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Gerät hinzufügen</button><button onclick="events()"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 21h4"/></svg>Ereignisse</button><button class="adm" onclick="discover()"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>Netzwerksuche</button><button class="adm" onclick="settingsMenu(event)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Einstellungen<svg class="i only" style="margin-left:4px;width:14px;height:14px" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span id="stat"></span><button id="themeb" class="ghost" onclick="toggleTheme()" aria-label="Zwischen hellem und dunklem Design wechseln" title="Hell / Dunkel"><svg class="i only ic-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><svg class="i only ic-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg></button><span id="me"></span><a class="out" href="logout.php">Abmelden</a></header>
+<header id="bar"><div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2.4"/><circle cx="5" cy="18" r="2.4"/><circle cx="19" cy="18" r="2.4"/><path d="M12 7.4 6.2 16M12 7.4 17.8 16M7.4 18h9.2"/></svg>NetMon</div><div class="seg"><button id="vmap" class="on" onclick="view('map')"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 6.5v13L9 17l6 3 6-2.5v-13L15 7z"/><path d="M9 4v13M15 7v13"/></svg>Karte</button><button id="vdash" onclick="view('dash')"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Dashboard</button><button id="vipam" onclick="view('ipam')"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 17.5h7M17.5 14v7"/></svg>IP-Verwaltung</button></div><button onclick="mapMenu(event)" title="Karte wechseln"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>Karten<svg class="i only" style="margin-left:4px;width:14px;height:14px" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span id="crumb"></span><button id="valsb" onclick="valsMenu(event)" title="Welche Werte im Kartensymbol angezeigt werden"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>Werte</button><span class="sp"></span><button class="adm" onclick="editDev()"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Gerät hinzufügen</button><button onclick="events()"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 21h4"/></svg>Ereignisse</button><button class="adm" onclick="discover()"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>Netzwerksuche</button><button class="adm" onclick="settingsMenu(event)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Einstellungen<svg class="i only" style="margin-left:4px;width:14px;height:14px" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span id="stat"></span><button id="themeb" class="ghost" onclick="toggleTheme()" aria-label="Zwischen hellem und dunklem Design wechseln" title="Hell / Dunkel"><svg class="i only ic-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><svg class="i only ic-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg></button><span id="me"></span><a class="out" href="logout.php">Abmelden</a></header>
 <div id="map"><div id="canvas"><div id="bgimg"></div><svg id="lines"></svg></div></div>
-<div id="dash"></div><div id="tip"></div><div id="menu"></div><div id="wins"></div>
+<div id="dash"></div><div id="ipam"></div><div id="tip"></div><div id="menu"></div><div id="wins"></div>
 <script>
 const SV=p=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 const ICONS={router:SV('<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01M11 16.5h.01M8 13V9.5M16 13V9.5M9 6a4.2 4.2 0 0 1 6 0"/>'),
@@ -160,7 +197,7 @@ async function load(){if(drag)return;const r=await api('list');Object.assign(S,r
  const up=S.devices.filter(d=>d.status==1).length;$('#stat').textContent=up+' von '+S.devices.length+' online';$('#stat').dataset.s=up<S.devices.length?'bad':'ok'}
 function render(){const c=$('#canvas');c.querySelectorAll('.n').forEach(e=>e.remove());
  S.devices.filter(d=>d.map_id==M).forEach(d=>{const e=document.createElement('div');e.className='n '+(d.status==1?'up':'down')+(d.trap>0||d.breach>0?' warn':'')+(sel==d.id?' sel':'');e.dataset.id=d.id;e.style.left=d.x+'px';e.style.top=d.y+'px';
-  e.innerHTML=`<div class="ic">${ICONS[d.type]||ICONS.generic}</div><div class="lbl">${esc(d.name)}${d.alert_off==1?' 🔕':''}${(S.ackdev||[]).includes(d.id)?' ✔':''}</div>`;
+  e.innerHTML=`<div class="ic">${ICONS[d.type]||ICONS.generic}</div><div class="lbl">${esc(d.name)}${d.alert_off==1?' 🔕':''}${(S.ackdev||[]).includes(d.id)?' ✔':''}</div>${valsHtml(d)}`;
   e.onmousedown=ev=>{if(ev.button)return;hideTip();if(linkFrom){api('link',{a:linkFrom,b:d.id}).then(()=>{linkFrom=null;load()});return}
    sel=d.id;if(L<1)return;drag={d,e,dx:ev.clientX-d.x,dy:ev.clientY-d.y,moved:0}};
   e.onmouseenter=ev=>{if(drag)return;clearTimeout(tipT);tipT=setTimeout(()=>showTip(d,e),350)};e.onmouseleave=hideTip;
@@ -173,7 +210,7 @@ addEventListener('mouseup',()=>{if(drag){if(drag.moved)api(drag.map?'map_move':'
 // ---- Hover-Fenster ----
 async function fillTip(d){const i=await api('info',{id:d.id});if(!tipI)return;
  $('#tip').innerHTML=`<div class="th"><b>${esc(i.name)}</b><span class="chip ${i.status?'ok':'bad'}">${i.status?'online':'offline'}</span></div>
- <div class="kv"><span>IP</span><b>${esc(i.ip)}</b><span>Ping</span><b>${i.ping!=null?i.ping.toFixed(1)+' ms':'keine Antwort'}</b><span>Software</span><b>${esc(i.version||'–')}</b></div>
+ <div class="kv"><span>IP</span><b>${esc(i.ip)}</b><span>${CHKL[i.check]||'Ping'}</span><b>${i.ping!=null?i.ping.toFixed(1)+' ms':'keine Antwort'}</b>${i.detail&&i.check&&i.check!='auto'||i.detail&&i.ping==null?`<span></span><b class="muted">${esc(i.detail)}</b>`:''}<span>Software</span><b>${esc(i.version||'–')}</b></div>
  ${i.sensors.length?'<div class="sn">'+i.sensors.map(s=>`<span class="chip${s.bad?' bad':''}">${esc(s.name)} ${s.v} ${esc(s.unit)}${s.bad?' ⚠':''}</span>`).join('')+'</div>':''}
  ${i.ifaces.length?`<table><tr><th>Interface</th><th>↓ RX</th><th>↑ TX</th><th>Last</th></tr>${i.ifaces.map(f=>`<tr class="${f.bad||f.down?'bad':''}"><td>${esc(f.name)}${f.down?' ⛔':f.bad?' ⚠':''}</td><td>${bps(f.in_bps)}</td><td>${bps(f.out_bps)}</td><td>${f.down?'DOWN':f.util!=null?f.util+' %':'–'}</td></tr>`).join('')}</table>`:'<div class="muted">Keine SNMP-Interfacedaten</div>'}`;placeTip()}
 let tipPos=[0,0];addEventListener('mousemove',e=>tipPos=[e.clientX,e.clientY]);
@@ -188,7 +225,7 @@ const FEAT={http:['Im Browser öffnen (HTTP)',d=>window.open('http://'+d.ip)],ht
 function ctx(d,x,y){const m=$('#menu'),f=S.settings.features||{};let h=`<div class="hd">${esc(d.name)}</div>`,acts=[];
  const add=(l,fn,cls='')=>{acts.push(fn);h+=`<div class="${cls}" data-i="${acts.length-1}">${l}</div>`};
  if(L>=1)add('Jetzt abfragen',()=>api('poll',{id:d.id}).then(load));
- add('Ping',async()=>{const i=await api('info',{id:d.id});msg('Ping '+d.name,`<pre>${i.ping!=null?i.ping.toFixed(1)+' ms':'Zeitüberschreitung'}</pre>`)});
+ add('Ping / Prüfung',async()=>{const i=await api('info',{id:d.id});msg((CHKL[i.check]||'Ping')+' '+d.name,`<pre>${i.ping!=null?i.ping.toFixed(1)+' ms':'Zeitüberschreitung'}${i.detail?'\n'+esc(i.detail):''}</pre>`)});
  add('Verlauf …',()=>history(d));add('Sensoren …',()=>sensors(d));
  if(S.scripts.length){h+=`<div class="sub">Skript ausführen<div class="sm">`;S.scripts.forEach(s=>add(esc(s.name),()=>runScript(d,s)));h+='</div></div>'}
  if(L>=1){h+='<hr>';add('Verbinden mit …',()=>{linkFrom=d.id});add('Verbindungen lösen',()=>api('unlink',{id:d.id}).then(load))}
@@ -211,14 +248,46 @@ function win(title,body,btns=[]){const w=document.createElement('div');w.classNa
  let pb=[...ft.children].filter(b=>!b.className).pop();if(!pb&&ft.children.length==1)pb=ft.firstChild;if(pb){pb.classList.remove('ghost');pb.classList.add('primary')}$('#wins').appendChild(w);return w}
 const msg=(t,b)=>win(t,b,[['Schließen',w=>w.remove()]]);
 async function runScript(d,s){const w=msg(s.name+' @ '+d.name,'<pre>Läuft …</pre>');const r=await api('run',{id:d.id,script:s.id});w.querySelector('pre').textContent=r.output||'(keine Ausgabe)'}
-function editDev(d,px,py){const x=d||{name:'',ip:'',type:'router',snmp_ver:'2c',community:'public',ssh_user:'',ssh_port:22};
+const CHK={auto:'Automatisch (Ping, SNMP als Ergänzung)',ping:'Ping (ICMP, 3 Pakete)',tcp:'TCP-Port',http:'HTTP-Webseite',https:'HTTPS-Webseite',dns:'DNS-Server',snmp:'Nur SNMP'};
+const CHKL={auto:'Ping',ping:'Ping',tcp:'TCP-Port',http:'HTTP',https:'HTTPS',dns:'DNS',snmp:'SNMP'};
+const CHKH={auto:'Ping; antwortet nur SNMP, gilt das Gerät trotzdem als online.',ping:'Online, wenn mindestens 1 von 3 ICMP-Paketen beantwortet wird. SNMP-Daten werden zusätzlich gelesen, wenn eine Community eingetragen ist (sie ändert den Status nicht).',
+ tcp:'Online, wenn der TCP-Port eine Verbindung annimmt (z. B. 22 SSH, 443, 3389, 8291 Winbox). Gut für Server, die kein Ping beantworten.',http:'Online bei Antwort 200–399. Optional: Seite muss einen Suchtext enthalten.',https:'Wie HTTP, Zertifikat wird nicht geprüft (selbstsignierte Zertifikate sind erlaubt); Ablaufdatum wird angezeigt.',
+ dns:'Schickt eine DNS-Anfrage direkt an das Gerät (Router/DNS-Server). Online, wenn es den Namen auflöst.',snmp:'Online, wenn das Gerät auf SNMP (sysDescr) antwortet. Community muss eingetragen sein.'};
+const SQ={cpu:['CPU-Last','Durchschnitt aller Kerne in %'],mem:['RAM','Auslastung in % (Linux: ohne Cache)'],swap:['Swap / virtueller Speicher','Auslastung in %'],disk:['Festplatten / Partitionen','Belegung je Laufwerk in % (max. 8, ohne tmpfs/Pseudo-Laufwerke)'],load:['Load Average','1 / 5 / 15 Minuten (Linux, net-snmp)'],procs:['Prozesse','Anzahl laufender Prozesse'],uptime:['Betriebszeit','Laufzeit seit Neustart in Tagen'],temp:['Temperaturen','MikroTik, ENTITY-MIB, lm-sensors']};
+function editDev(d,px,py){const x=Object.assign({name:'',ip:'',type:'router',snmp_ver:'2c',community:'public',ssh_user:'',ssh_port:22,chk:'auto',chk_port:'',chk_path:'',chk_expect:''},d||{});if(!x.chk_port)x.chk_port='';
  const f=(k,l,t='text')=>`<label>${l}<input data-k="${k}" type="${t}" value="${esc(x[k])}"></label>`;
- win(d?'Gerät bearbeiten':'Neues Gerät',f('name','Name')+f('ip','IP / Host')+
+ const sel0=(d?String(d.snmp_checks??'cpu,mem,temp'):'cpu,mem,disk,temp').split(',').filter(Boolean);
+ const qb=`<b>SNMP-Standardabfragen</b><div class="muted" style="margin:0">Welche Werte soll NetMon per SNMP lesen? Sie erscheinen als Sensoren (Hover-Fenster, Rechtsklick → Sensoren) und können mit Schwellwerten überwacht werden. Nicht gewählte Abfragen werden nicht ausgeführt.</div>
+  <div class="qg">${Object.entries(SQ).map(([k,[n,h]])=>`<label title="${esc(h)}"><input type="checkbox" data-q="${k}" ${sel0.includes(k)?'checked':''}>${n}</label>`).join('')}</div>
+  <div class="row"><button type="button" id="qall">Alle</button><button type="button" id="qnone">Keine</button><button type="button" id="qdef">Standard</button><button type="button" id="qtest">Abfragen testen</button></div><div id="snmpres"></div>`;
+ const w=win(d?'Gerät bearbeiten':'Neues Gerät',f('name','Name')+f('ip','IP / Host')+
  `<label>Typ<select data-k="type">${Object.keys(ICONS).map(t=>`<option value="${t}" ${t==x.type?'selected':''}>${TYPES[t]}</option>`).join('')}</select></label>
+  <label>Prüfart (Ist das Gerät aktiv?)<select data-k="chk">${Object.keys(CHK).map(t=>`<option value="${t}" ${t==x.chk?'selected':''}>${CHK[t]}</option>`).join('')}</select></label>
+  <div class="muted" id="chkh" style="margin:-2px 0 6px"></div>
+  <div id="chkx"><label id="lpo">Port<input data-k="chk_port" type="number" min="1" max="65535" value="${esc(x.chk_port)}"></label><label id="lpa">Pfad<input data-k="chk_path" type="text" value="${esc(x.chk_path)}"></label><label id="lex">Muss enthalten (optional)<input data-k="chk_expect" type="text" value="${esc(x.chk_expect)}"></label></div>
+  <div id="chkres" style="margin:0 0 8px;min-height:1.2em"></div>
   <label>SNMP-Version<select data-k="snmp_ver">${['1','2c'].map(t=>`<option ${t==x.snmp_ver?'selected':''}>${t}</option>`).join('')}</select></label>`+
- f('community','SNMP-Community')+f('ssh_user','SSH-Benutzer')+f('ssh_pass','SSH-Passwort'+(d?' (leer = unverändert)':''),'password')+f('ssh_port','SSH-Port','number')+`<label>Karte<select data-k="map_id">${mapOpts(d?d.map_id:M)}</select></label>`,
- [['Abbrechen',w=>w.remove()],['Speichern',async w=>{const o={id:d?.id,x:px??(60+Math.random()*300|0),y:py??(60+Math.random()*200|0)};
-  w.querySelectorAll('[data-k]').forEach(i=>o[i.dataset.k]=i.value);await api('save',o);w.remove();load()}]])}
+ f('community','SNMP-Community (leer = kein SNMP)')+qb+f('ssh_user','SSH-Benutzer')+f('ssh_pass','SSH-Passwort'+(d?' (leer = unverändert)':''),'password')+f('ssh_port','SSH-Port','number')+`<label>Karte<select data-k="map_id">${mapOpts(d?d.map_id:M)}</select></label>`,
+ [['Abbrechen',w=>w.remove()],['Prüfung testen',async w=>{const o={};w.querySelectorAll('[data-k]').forEach(i=>o[i.dataset.k]=i.value);const r=w.querySelector('#chkres');r.textContent='Prüfe …';
+   const a=await api('check',o);r.innerHTML=a.err?`<span class="chip bad">${esc(a.err)}</span>`:`<span class="chip ${a.up?'ok':'bad'}">${a.up?'✔ aktiv':'✖ nicht erreichbar'}</span> ${a.ms!=null?esc(a.ms)+' ms · ':''}${esc(a.detail||'')}`}],
+  ['Speichern',async w=>{const o={id:d?.id,x:px??(60+Math.random()*300|0),y:py??(60+Math.random()*200|0)};
+  w.querySelectorAll('[data-k]').forEach(i=>o[i.dataset.k]=i.value);o.snmp_checks=[...w.querySelectorAll('[data-q]')].filter(i=>i.checked).map(i=>i.dataset.q);await api('save',o);w.remove();load()}]]);
+ const sel=w.querySelector('[data-k="chk"]'),lab=(id,t,ph)=>{const l=w.querySelector('#'+id);l.firstChild.textContent=t;l.querySelector('input').placeholder=ph||''};
+ const upd=()=>{const m=sel.value;w.querySelector('#chkh').textContent=CHKH[m]||'';
+  w.querySelector('#chkx').style.display=['tcp','http','https','dns'].includes(m)?'':'none';
+  const show=(id,on)=>w.querySelector('#'+id).style.display=on?'':'none';
+  show('lpa',['http','https','dns'].includes(m));show('lex',['http','https'].includes(m));
+  lab('lpo',m=='tcp'?'Port (Pflicht)':'Port (leer = Standard)',m=='http'?'80':m=='https'?'443':m=='dns'?'53':'22');
+  lab('lpa',m=='dns'?'Abzufragender Name':'Pfad',m=='dns'?'example.com':'/');
+  w.querySelector('#chkres').textContent=''};
+ sel.onchange=upd;upd();
+ const qs=()=>[...w.querySelectorAll('[data-q]')];
+ w.querySelector('#qall').onclick=()=>qs().forEach(i=>i.checked=true);
+ w.querySelector('#qnone').onclick=()=>qs().forEach(i=>i.checked=false);
+ w.querySelector('#qdef').onclick=()=>qs().forEach(i=>i.checked=['cpu','mem','disk','temp'].includes(i.dataset.q));
+ w.querySelector('#qtest').onclick=async()=>{const o={};w.querySelectorAll('[data-k]').forEach(i=>o[i.dataset.k]=i.value);o.snmp_checks=qs().filter(i=>i.checked).map(i=>i.dataset.q);
+  const r=w.querySelector('#snmpres');r.textContent='Frage Gerät ab …';const a=await api('snmpprobe',o);
+  r.innerHTML=a.err?`<span class="chip bad">${esc(a.err)}</span>`:`<div class="muted">${esc(a.descr)}</div>`+(a.rows.length?`<table>${a.rows.map(x=>`<tr><td>${esc(x.name)}</td><td><b>${esc(x.v)} ${esc(x.unit)}</b></td></tr>`).join('')}</table>`:'<span class="chip bad">Das Gerät antwortet, liefert aber keine Werte für die gewählten Abfragen</span>')}}
 function settings(){const f=S.settings.features||{};let cu=[...(S.settings.custom||[])],sc=S.scripts;
  const w=win('Einstellungen – Allgemein',`<b>Zusätzliche Features im Kontextmenü</b>${Object.keys(FEAT).map(k=>`<label style="grid-template-columns:20px 1fr"><input type="checkbox" data-f="${k}" ${f[k]?'checked':''}>${FEAT[k][0]}</label>`).join('')}
  <b>Eigene Menüeinträge</b> <small>URL-Platzhalter: {ip} {name}</small><div id="cu"></div><button id="cua">+ Eintrag</button>
@@ -253,12 +322,12 @@ async function sensors(d){const r=await api('sensors',{id:d.id});
   [...(L>=2?[['Schwellwerte …',w=>{w.remove();thresholds(d.id)}]]:[]),['Schließen',w=>w.remove()],['Hinzufügen',async w=>{const g=i=>w.querySelector('#'+i).value;if(!g('sn')||!g('so'))return;
    await api('csensor_save',{id:d.id,name:g('sn'),oid:g('so'),unit:g('su'),factor:g('sf')});w.remove();msg('Sensor angelegt','Der erste Wert erscheint nach der nächsten Abfrage (max. '+S.settings.poll_interval+' s).')}]]);
  w.querySelectorAll('[data-x]').forEach(a=>a.onclick=async e=>{e.preventDefault();await api('csensor_delete',{id:a.dataset.x});w.remove();sensors(d)})}
-function settingsMenu(ev){ev.stopPropagation();const m=$('#menu'),it=[['Allgemein (Menü, Skripte, Intervall) …',()=>settings()],['Karten verwalten …',()=>mapsMgr()],['Schwellwerte (Sensoren, Interfaces, Ausfall) …',()=>thresholds()],['Alarme (E-Mail, Telegram, WhatsApp) …',()=>alarms()],['Alarm-Empfänger (pro Karte) …',()=>recipients()],['Leitungsgeschwindigkeit …',()=>ifspeeds()],['Benutzer …',()=>users()],['Audit-Log …',()=>audit()]];
+function settingsMenu(ev){ev.stopPropagation();const m=$('#menu'),it=[['Allgemein (Menü, Skripte, Intervall) …',()=>settings()],['Karten verwalten …',()=>mapsMgr()],['Schwellwerte (Sensoren, Interfaces, Ausfall) …',()=>thresholds()],['Alarme (E-Mail, Telegram, WhatsApp) …',()=>alarms()],['Alarm-Empfänger (pro Karte) …',()=>recipients()],['Leitungsgeschwindigkeit …',()=>ifspeeds()],['Gruppen (Karten, Mitglieder) …',()=>groupsMgr()],['Benutzer …',()=>users()],['Audit-Log …',()=>audit()]];
  m.innerHTML=it.map((x,i)=>`<div data-i="${i}">${x[0]}</div>`).join('');const b=ev.currentTarget.getBoundingClientRect();
  m.style.display='block';m.style.left=Math.max(4,Math.min(b.left,innerWidth-m.offsetWidth-8))+'px';m.style.top=b.bottom+'px';
  m.querySelectorAll('[data-i]').forEach(e=>e.onclick=()=>{m.style.display='none';it[e.dataset.i][1]()})}
 async function thresholds(dev=0){const r=await api('th_list');
- const PRE=[['sensor','cpu','',90,5],['sensor','mem','',90,5],['sensor','temp','',80,0],['sensor','ctemp','',80,0],['sensor','ent*','',80,0],['sensor','lm*','',80,0],['if','*','util',80,10],['ifdown','*','watch',0,1]];
+ const PRE=[['sensor','cpu','',90,5],['sensor','mem','',90,5],['sensor','swap','',80,10],['sensor','disk*','',90,10],['sensor','temp','',80,0],['sensor','ctemp','',80,0],['sensor','ent*','',80,0],['sensor','lm*','',80,0],['if','*','util',80,10],['ifdown','*','watch',0,1]];
  const MET=[['util','Auslastung % (max RX/TX)'],['util_in','Auslastung % RX'],['util_out','Auslastung % TX'],['in_mbit','RX Mbit/s'],['out_mbit','TX Mbit/s']];
  const devSel=id=>`<select title="Gerät"><option value="0">Alle Geräte</option>${S.devices.map(d=>`<option value="${d.id}" ${d.id==id?'selected':''}>${esc(d.name)}</option>`).join('')}</select>`;
  const opSel=o=>`<select title="Bedingung"><option ${o=='>'?'selected':''}>&gt;</option><option ${o=='<'?'selected':''}>&lt;</option></select>`;
@@ -270,9 +339,9 @@ async function thresholds(dev=0){const r=await api('th_list');
  const rowD=t=>{t=t||{id:'',device_id:dev,sensor_key:'',metric:'watch',duration:60,enabled:1};
   return `<div class="row" data-kind="d" data-id="${t.id}">${devSel(t.device_id)}<input placeholder="ether*, *" value="${esc(t.sensor_key)}" style="max-width:110px"><select title="Modus" style="max-width:120px"><option value="watch" ${t.metric=='watch'?'selected':''}>überwachen</option><option value="skip" ${t.metric=='skip'?'selected':''}>ausnehmen</option></select><input type="number" min="0" title="Ausfall erst melden nach (Minuten)" value="${Math.round(t.duration/60)}" style="max-width:55px"><input type="checkbox" title="aktiv" style="flex:0" ${+t.enabled?'checked':''}>${t.id?'<button data-del>✕</button>':''}</div>`};
  const rs=r.rules.filter(x=>(x.kind||'sensor')=='sensor'),ri=r.rules.filter(x=>x.kind=='if'),rd=r.rules.filter(x=>x.kind=='ifdown');
- const w=win('Schwellwerte',`<datalist id="tk">${['cpu','mem','temp','ctemp','ent*','lm*','*'].map(k=>`<option value="${k}">`).join('')}</datalist>
+ const w=win('Schwellwerte',`<datalist id="tk">${['cpu','mem','swap','disk*','load1','load5','load15','procs','uptime','temp','ctemp','ent*','lm*','*'].map(k=>`<option value="${k}">`).join('')}</datalist>
   <small>Alarm erst, wenn der Wert die Grenze <b>durchgehend</b> für die <b>Dauer (min)</b> verletzt (0 = sofort). Entwarnung, sobald er die Grenze um die <b>Hysterese</b> unterschreitet. Regeln für ein bestimmtes Gerät ersetzen globale Regeln mit gleichem Sensor/Interface.</small>
-  <b>Sensor-Regeln</b><small>Gerät · Sensor (cpu, mem, temp, ctemp, ent*, lm*, x&lt;ID&gt;, *) · Bedingung · Grenzwert · Dauer · Hysterese · aktiv</small>`+rs.map(rowS).join('')+rowS(null)+
+  <b>Sensor-Regeln</b><small>Gerät · Sensor (cpu, mem, swap, disk*, load1/5/15, procs, uptime, temp, ctemp, ent*, lm*, x&lt;ID&gt;, *) · Bedingung · Grenzwert · Dauer · Hysterese · aktiv</small>`+rs.map(rowS).join('')+rowS(null)+
   `<b>Interface-Regeln</b><small>Gerät · Interface (Name oder Muster, z.B. ether1, ether*, *) · Messgröße · Bedingung · Grenzwert · Dauer · Hysterese · aktiv.<br>Auslastung = Durchsatz im Verhältnis zur Leitungsgeschwindigkeit (SNMP, überschreibbar über „Leitungsgeschwindigkeit …“).</small>`+ri.map(rowI).join('')+rowI(null)+`<b>Interface-Ausfall (Status up → down)</b><small>Gerät · Interface (Name/Muster, z.B. ether*, *) · Modus · Ausfall erst melden nach (min) · aktiv.<br>Gemeldet wird nur ein echter Wechsel von <b>up</b> auf <b>down</b> (Ports, die nie aktiv waren, und administrativ deaktivierte Ports bleiben still). „ausnehmen“ schließt Interfaces aus, z.B. Notebook-Ports. Regeln für ein bestimmtes Gerät gelten vor globalen.</small>`+rd.map(rowD).join('')+rowD(null),
   [['Standardregeln',async w=>{for(const [k,n,m,v,min] of PRE)if(!r.rules.some(x=>x.device_id==0&&x.sensor_key==n&&(x.kind||'sensor')==k&&(x.metric||'')==m))
      await api('th_save',{kind:k,metric:m,device_id:0,sensor_key:n,op:'>',value:v,minutes:min,hyst:k=='if'?5:2,enabled:1});w.remove();thresholds(dev)}],
@@ -311,8 +380,9 @@ async function alarms(){const c=(await api('alert_get')).cfg;
     msg('Testergebnis',r.err?esc(r.err):Object.entries(r.res).map(([k,e])=>`<div>${e?'❌':'✅'} <b>${k}</b>${e?': '+esc(e):' gesendet'}</div>`).join(''))}]]);
  w.style.minWidth='480px'}
 function badge(){const b=$('#vdash');b.querySelector('.cnt')&&b.querySelector('.cnt').remove();if(S.pcount){const c=document.createElement('span');c.className='cnt';c.textContent=S.pcount;c.title=S.pcount+' offene Probleme';b.appendChild(c)}}
-function view(v){V=v;$('#map').style.display=v=='map'?'':'none';$('#dash').style.display=v=='dash'?'block':'none';
- $('#vmap').classList.toggle('on',v=='map');$('#vdash').classList.toggle('on',v=='dash');if(v=='dash')dashboard()}
+function view(v){V=v;$('#map').style.display=v=='map'?'':'none';$('#dash').style.display=v=='dash'?'block':'none';$('#ipam').style.display=v=='ipam'?'block':'none';
+ $('#vmap').classList.toggle('on',v=='map');$('#vdash').classList.toggle('on',v=='dash');$('#vipam').classList.toggle('on',v=='ipam');$('#valsb').style.display=v=='map'?'':'none';
+ if(v=='dash')dashboard();if(v=='ipam')ipam()}
 const ago=(t,n)=>{if(!t)return '–';const s=Math.max(0,n-t);return s<90?s+' s':s<5400?Math.round(s/60)+' min':s<172800?(s/3600).toFixed(1)+' h':(s/86400).toFixed(1)+' Tage'};
 function focusDev(id){const d=S.devices.find(x=>x.id==id);if(!d)return;M=d.map_id;localStorage.setItem('netmon_map',M);view('map');sel=id;render();const m=$('#map');
  m.scrollTo({left:Math.max(0,d.x-m.clientWidth/2+42),top:Math.max(0,d.y-m.clientHeight/2+22),behavior:'smooth'});
@@ -401,22 +471,23 @@ function passwd(){win('Passwort ändern',`<label>Altes Passwort<input id="po" ty
  [['Abbrechen',w=>w.remove()],['Ändern',async w=>{const x=await api('passwd',{old:w.querySelector('#po').value,new:w.querySelector('#pn').value});
   if(x.err)return alert(x.err);w.remove();load();msg('Passwort','Passwort wurde geändert.')}]])}
 async function users(){const r=await api('users');
- const row=u=>`<div class="row" data-id="${u?u.id:''}"><input placeholder="Benutzername" value="${esc(u?u.username:'')}"><select>${[['viewer','Betrachter'],['operator','Operator'],['admin','Administrator']].map(([v,l])=>`<option value="${v}" ${u&&u.role==v?'selected':''}>${l}</option>`).join('')}</select><input type="password" placeholder="${u?'neues Passwort (leer = unverändert)':'Passwort (min. 6 Zeichen)'}">${u?`<button data-maps title="Kartenrechte">🗂 ${u.role=='admin'||u.all_maps?'alle':u.maps.length}</button><button data-del>✕</button>`:''}</div>`;
+ const row=u=>`<div class="row" data-id="${u?u.id:''}"><input placeholder="Benutzername" value="${esc(u?u.username:'')}"><select>${[['viewer','Betrachter'],['operator','Operator'],['admin','Administrator']].map(([v,l])=>`<option value="${v}" ${u&&u.role==v?'selected':''}>${l}</option>`).join('')}</select><input type="password" placeholder="${u?'neues Passwort (leer = unverändert)':'Passwort (min. 6 Zeichen)'}">${u?`<button data-maps title="Kartenrechte">🗂 ${u.role=='admin'||u.all_maps?'alle':u.maps.length}${(u.groups||[]).length?' · 👥 '+u.groups.length:''}</button><button data-del>✕</button>`:''}</div>`;
  const w=win('Benutzer','<small>Betrachter: nur ansehen · Operator: zusätzlich abfragen, Skripte ausführen, verschieben, verbinden · Administrator: alles</small>'+r.users.map(row).join('')+'<b>Neuer Benutzer</b>'+row(null),
   [['Schließen',w=>w.remove()],['Speichern',async w=>{for(const rw of w.querySelectorAll('.row')){const[i,s,p]=rw.children;if(!rw.dataset.id&&!i.value)continue;
     const x=await api('user_save',{id:rw.dataset.id,username:i.value,role:s.value,password:p.value});if(x.err){alert(x.err);return}}w.remove();users()}]]);
- w.querySelectorAll('[data-maps]').forEach(b=>b.onclick=()=>{const u=r.users.find(x=>x.id==b.parentNode.dataset.id);userMapsDlg(u,r.maps)});
+ w.querySelectorAll('[data-maps]').forEach(b=>b.onclick=()=>{const u=r.users.find(x=>x.id==b.parentNode.dataset.id);userMapsDlg(u,r.maps,r.groups)});
  w.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{if(!confirm('Benutzer löschen?'))return;const x=await api('user_delete',{id:b.parentNode.dataset.id});if(x.err)return alert(x.err);w.remove();users()})}
-function userMapsDlg(u,maps){const adm=u.role=='admin';
+function userMapsDlg(u,maps,groups){groups=groups||[];const adm=u.role=='admin';
  const tree=(p,d)=>maps.filter(m=>m.parent_id==p).map(m=>`<label style="grid-template-columns:20px 1fr;padding-left:${d*18}px"><input type="checkbox" data-mid="${m.id}" ${u.maps.includes(m.id)?'checked':''}>🗂 ${esc(m.name)}</label>`+tree(m.id,d+1)).join('');
- win('Kartenrechte – '+u.username,adm?'Administratoren sehen immer alle Karten.':
+ const gl=groups.length?`<b>Gruppen</b><div class="pick">${groups.map(g=>`<label class="chk"><input type="checkbox" data-g="${g.id}" ${(u.groups||[]).includes(g.id)?'checked':''}>👥 ${esc(g.name)} <small>(${g.maps.length} Karte${g.maps.length==1?'':'n'})</small></label>`).join('')}</div><small>Die Karten der Gruppen kommen zu den eigenen Karten hinzu. Gruppenmitglieder verwalten außerdem gemeinsam die IP-Adressen ihrer Gruppe.</small>`:'<small>Tipp: Unter Einstellungen → Gruppen lassen sich Benutzer mit gemeinsamen Karten und IP-Adressen zusammenfassen.</small>';
+ win('Kartenrechte & Gruppen – '+u.username,adm?'Administratoren sehen immer alle Karten und alle Gruppen.':
   `<label style="grid-template-columns:20px 1fr"><input type="radio" name="sc" value="1" ${u.all_maps?'checked':''}>Alle Karten (auch künftige)</label>
-   <label style="grid-template-columns:20px 1fr"><input type="radio" name="sc" value="0" ${u.all_maps?'':'checked'}>Nur ausgewählte Karten (inklusive aller Untermaps):</label>
-   <div style="max-height:40vh;overflow:auto;border:1px solid var(--bd);padding:6px">${tree(0,0)}</div>
+   <label style="grid-template-columns:20px 1fr"><input type="radio" name="sc" value="0" ${u.all_maps?'':'checked'}>Nur ausgewählte Karten (inklusive aller Untermaps) und die Karten der Gruppen:</label>
+   <b>Eigene Karten</b><div class="pick">${tree(0,0)}</div>${gl}
    <small>Eingeschränkte Benutzer sehen nur Geräte, Probleme, Ereignisse und Verläufe dieser Karten; die gewählten Karten erscheinen für sie als oberste Ebene.</small>`,
-  [['Abbrechen',w=>w.remove()],...(adm?[]:[['Speichern',async w=>{const all=w.querySelector('[name=sc]:checked').value=='1'?1:0,ms=[...w.querySelectorAll('[data-mid]:checked')].map(i=>+i.dataset.mid);
-   if(!all&&!ms.length&&!confirm('Keine Karte ausgewählt – der Benutzer sieht dann nichts. Fortfahren?'))return;
-   await api('user_maps_save',{id:u.id,all_maps:all,maps:ms});w.remove();users()}]])])}
+  [['Abbrechen',w=>w.remove()],...(adm?[]:[['Speichern',async w=>{const all=w.querySelector('[name=sc]:checked').value=='1'?1:0,ms=[...w.querySelectorAll('[data-mid]:checked')].map(i=>+i.dataset.mid),gs=[...w.querySelectorAll('[data-g]:checked')].map(i=>+i.dataset.g);
+   if(!all&&!ms.length&&!gs.length&&!confirm('Weder Karte noch Gruppe ausgewählt – der Benutzer sieht dann nichts. Fortfahren?'))return;
+   await api('user_maps_save',{id:u.id,all_maps:all,maps:ms,...(groups.length?{groups:gs}:{})});w.remove();users()}]])])}
 const EV={down:'Gerät fällt aus',up:'Gerät wieder erreichbar',trap:'SNMP-Traps',sensor:'Sensor-/Interface-Schwellwerte',ifdown:'Interface-Ausfall',ack:'Quittierungen',remind:'Erinnerungen'};
 const DAYS=['Mo','Di','Mi','Do','Fr','Sa','So'],QM={critical:'nur kritische',none:'stumm'};
 async function recipients(){const r=await api('rcpt_list'),mn=id=>(r.maps.find(m=>m.id==id)||{}).name||'?';
@@ -474,5 +545,122 @@ function discover(){win('Netzwerksuche',`<label>Netz (x.x.x.0/24)<input id="dc" 
   r.innerHTML=x.found.length?x.found.map((f,i)=>`<label style="grid-template-columns:20px 1fr"><input type="checkbox" data-i="${i}" ${f.known?'disabled':'checked'}>${esc(f.ip)} – ${esc(f.name||'(kein SNMP)')}${f.known?' (vorhanden)':''}</label>`).join(''):'Keine Geräte gefunden (nur /24-Netze).'}],
   ['Hinzufügen',async w=>{const items=[...w.querySelectorAll('#dr input:checked')].map(i=>w._f[i.dataset.i]);if(!items.length)return;
    await api('add_found',{items,map_id:M,community:w.querySelector('#dm').value});w.remove();load()}]])}
+// ================= Werte im Kartensymbol =================
+const VALSK='netmon_vals';let VALS=Object.assign({ping:1,cpu:1,mem:1,disk:1},(()=>{try{return JSON.parse(localStorage.getItem(VALSK)||'{}')}catch(e){return {}}})());
+const valCls=(v,w,b)=>v>=b?' b':v>=w?' w':'';
+function valsHtml(d){if(d.status!=1)return '';const c=[];
+ if(VALS.ping&&d.ping_ms!=null){const p=Number(d.ping_ms);c.push(`<span class="vc${valCls(p,100,200)}">Ping ${p<1?'&lt;1':Math.round(p)} ms</span>`)}
+ [['cpu','CPU'],['mem','RAM'],['disk','Disk']].forEach(([k,l])=>{if(VALS[k]&&d[k]!=null){const p=Number(d[k]);c.push(`<span class="vc${valCls(p,75,90)}">${l} ${Math.round(p)} %</span>`)}});
+ return c.length?`<div class="vals">${c.join('')}</div>`:''}
+function valsMenu(ev){ev.stopPropagation();const m=$('#menu');
+ m.innerHTML=[['ping','Ping (Antwortzeit)'],['cpu','CPU-Last'],['mem','RAM-Auslastung'],['disk','Festplatte (höchste Belegung)']].map(([k,l])=>`<label class="vm"><input type="checkbox" data-v="${k}" ${VALS[k]?'checked':''}>${l}</label>`).join('')+'<div class="vm-h">Nur bei erreichbaren Geräten. CPU, RAM und Disk erscheinen, wenn die SNMP-Standardabfragen des Geräts sie liefern (Gerät bearbeiten).</div>';
+ const b=ev.currentTarget.getBoundingClientRect();m.style.display='block';m.style.left=Math.max(4,Math.min(b.left,innerWidth-m.offsetWidth-8))+'px';m.style.top=b.bottom+'px';
+ m.querySelectorAll('[data-v]').forEach(i=>i.onchange=()=>{VALS[i.dataset.v]=i.checked?1:0;try{localStorage.setItem(VALSK,JSON.stringify(VALS))}catch(e){}render()})}
+
+// ================= Gruppen =================
+const ROLEL={viewer:'Betrachter',operator:'Operator',admin:'Administrator'};
+function reopen(title,fn){document.querySelectorAll('.win').forEach(e=>{if(e.getAttribute('aria-label')==title)e.remove()});fn()}
+async function groupsMgr(){const r=await api('groups');
+ const w=win('Benutzergruppen','<small>Eine Gruppe bündelt Karten und Benutzer. Mitglieder sehen die Karten der Gruppe (zusätzlich zu ihren eigenen) und verwalten gemeinsam die IP-Adressen der Gruppe.</small>'+
+  (r.groups.length?`<table class="tb"><tr><th>Gruppe</th><th>Karten</th><th>Mitglieder</th><th>Subnetze</th><th></th></tr>${r.groups.map(g=>`<tr><td><b>${esc(g.name)}</b>${g.descr?`<br><small>${esc(g.descr)}</small>`:''}</td><td>${g.maps.length}</td><td>${g.users.length}</td><td>${g.subnets}</td><td style="white-space:nowrap"><button data-e="${g.id}">Bearbeiten</button> <button data-d="${g.id}" class="danger">Löschen</button></td></tr>`).join('')}</table>`:'<p class="muted">Noch keine Gruppen angelegt.</p>'),
+  [['Schließen',w=>w.remove()],['Neue Gruppe …',()=>groupDlg(null,r)]]);
+ w.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>groupDlg(r.groups.find(g=>g.id==b.dataset.e),r));
+ w.querySelectorAll('[data-d]').forEach(b=>b.onclick=async()=>{const g=r.groups.find(x=>x.id==b.dataset.d);if(!confirm('Gruppe „'+g.name+'“ löschen? Die Mitglieder verlieren die Karten dieser Gruppe.'))return;const x=await api('group_delete',{id:g.id});if(x.err)return alert(x.err);reopen('Benutzergruppen',groupsMgr);load()})}
+function groupDlg(g,r){const x=g||{name:'',descr:'',maps:[],users:[]};
+ const tree=(p,d)=>r.maps.filter(m=>m.parent_id==p).map(m=>`<label class="chk" style="padding-left:${d*18}px"><input type="checkbox" data-m="${m.id}" ${x.maps.includes(m.id)?'checked':''}>🗂 ${esc(m.name)}</label>`+tree(m.id,d+1)).join('');
+ win(g?'Gruppe bearbeiten':'Neue Gruppe',`<label>Name<input id="gn" value="${esc(x.name)}"></label><label>Beschreibung<input id="gd" value="${esc(x.descr)}"></label>
+  <b>Karten der Gruppe</b><div class="pick">${tree(0,0)||'<i>keine Karten vorhanden</i>'}</div>
+  <b>Mitglieder</b><div class="pick">${r.users.map(u=>`<label class="chk"><input type="checkbox" data-u="${u.id}" ${x.users.includes(u.id)?'checked':''}>👤 ${esc(u.username)} <small>${ROLEL[u.role]||''}</small></label>`).join('')}</div>
+  <small>Untermaps gewählter Karten sind automatisch enthalten. Administratoren sehen immer alle Karten und alle Gruppen. Benutzer mit der Einstellung „Alle Karten“ sind nicht eingeschränkt.</small>`,
+  [['Abbrechen',w=>w.remove()],['Speichern',async w=>{const o=await api('group_save',{id:g?g.id:undefined,name:w.querySelector('#gn').value,descr:w.querySelector('#gd').value,
+   maps:[...w.querySelectorAll('[data-m]:checked')].map(i=>+i.dataset.m),users:[...w.querySelectorAll('[data-u]:checked')].map(i=>+i.dataset.u)});
+   if(o.err)return alert(o.err);w.remove();reopen('Benutzergruppen',groupsMgr);load()}]])}
+
+// ================= IP-Verwaltung =================
+const IP={gid:+(localStorage.getItem('netmon_ipgrp')||0),sid:null,mode:'grid',filter:'',groups:[],sub:null,canEdit:false,isAdmin:false,busy:false};
+const ip2n=s=>String(s).split('.').reduce((a,o)=>a*256+(+o),0),n2ip=n=>[n>>>24,(n>>>16)&255,(n>>>8)&255,n&255].join('.');
+const fmtT=t=>t?new Date(t*1000).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short'}):'–';
+const STL={used:'Belegt',reserved:'Reserviert',dhcp:'DHCP-Pool',dev:'Gerät (Karte)',gw:'Gateway',net:'Netz/Broadcast',unk:'Aktiv, nicht eingetragen',free:'Frei'};
+async function ipam(){if(V!='ipam')return;const r=await api('ipam_groups');if(V!='ipam'||!r.groups)return;
+ IP.groups=r.groups;IP.canEdit=r.canEdit;IP.isAdmin=r.isAdmin;
+ if(!IP.groups.some(g=>g.id==IP.gid))IP.gid=IP.groups[0]?IP.groups[0].id:0;
+ const g=IP.groups.find(x=>x.id==IP.gid);if(g&&!g.subnets.some(s=>s.id==IP.sid))IP.sid=g.subnets[0]?g.subnets[0].id:null;
+ IP.sub=null;if(IP.sid){const d=await api('ipam_subnet',{id:IP.sid});if(d.subnet)IP.sub=d;else IP.sid=null}
+ ipamRender()}
+function ipamRender(){const el=$('#ipam'),g=IP.groups.find(x=>x.id==IP.gid);
+ if(!IP.groups.length){el.innerHTML=`<div class="ip-head"><h2>IP-Verwaltung</h2></div><div class="panel" style="padding:18px">${IP.isAdmin?'Es gibt noch keine Gruppe. Die IP-Adressen werden pro Gruppe gemeinsam verwaltet – lege unter <b>Einstellungen → Gruppen</b> eine Gruppe an.':'Dir ist keine Gruppe zugeordnet. Bitte einen Administrator, dich in eine Gruppe aufzunehmen.'}</div>`;return}
+ el.innerHTML=`<div class="ip-head"><h2>IP-Verwaltung</h2><label style="display:flex;gap:8px;align-items:center">Gruppe<select id="ipg">${IP.groups.map(x=>`<option value="${x.id}" ${x.id==IP.gid?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label><span class="sp"></span>${IP.canEdit?'<button id="ipnewsub" class="primary">+ Subnetz</button>':''}</div>
+  <div class="ip-cols"><aside class="ip-list">${g.subnets.length?g.subnets.map(s=>{const st=s.stats,c=st.pct>=90?' b':st.pct>=75?' w':'';return `<div class="sn ${s.id==IP.sid?'on':''}" data-s="${s.id}"><b>${esc(s.name)}</b><div class="m"><span class="mono">${esc(s.cidr)}</span>${s.vlan?' · VLAN '+esc(s.vlan):''}</div><div class="ubar${c}"><i style="width:${Math.min(100,st.pct)}%"></i></div><div class="m">${st.taken} von ${st.total} belegt (${st.pct} %)</div></div>`}).join(''):`<div class="muted">In dieser Gruppe gibt es noch kein Subnetz.${IP.canEdit?' Lege mit „+ Subnetz“ das erste an.':''}</div>`}</aside>
+  <section class="ip-main" id="ipmain"></section></div>`;
+ $('#ipg').onchange=e=>{IP.gid=+e.target.value;try{localStorage.setItem('netmon_ipgrp',IP.gid)}catch(x){}IP.sid=null;ipam()};
+ if($('#ipnewsub'))$('#ipnewsub').onclick=()=>subnetDlg(null);
+ el.querySelectorAll('[data-s]').forEach(e=>e.onclick=()=>{IP.sid=+e.dataset.s;IP.filter='';ipam()});
+ ipamMain()}
+function ipamMain(){const m=$('#ipmain');if(!m)return;if(!IP.sub){m.innerHTML='<div class="muted">Subnetz links auswählen.</div>';return}
+ const d=IP.sub,s=d.subnet,st=d.stats,free=st.total-st.taken,big=s.total>1024;if(big)IP.mode='list';
+ const E=IP.canEdit;
+ m.innerHTML=`<div class="ip-t"><div><h3>${esc(s.name)} <span class="mono">${esc(s.cidr)}</span>${s.vlan?` <span class="chip">VLAN ${esc(s.vlan)}</span>`:''}</h3><div class="muted">${s.gateway?'Gateway '+esc(s.gateway)+' · ':''}${st.total} nutzbare Adressen${s.descr?' · '+esc(s.descr):''}${s.scan_ts?' · letzter Scan '+fmtT(s.scan_ts):''}</div></div>
+  <div class="ip-act">${E?'<button data-a="next">Nächste freie Adresse</button><button data-a="new">Neue Adresse</button><button data-a="range">Bereich …</button><button data-a="scan" '+(s.total>254?'disabled title="Scan nur bis /24"':'')+'>Scannen</button><button data-a="imp">Import</button>':''}<button data-a="exp">Export CSV</button>${E?'<button data-a="edit">Subnetz bearbeiten</button>':''}</div></div>
+  <div class="ip-stats"><span><i style="background:var(--accent-soft);border-color:var(--accent)"></i>Belegt ${st.used}</span><span><i style="background:var(--warn-soft);border-color:var(--warn)"></i>Reserviert ${st.reserved}</span><span><i style="background:var(--line2);border-color:var(--unk)"></i>DHCP ${st.dhcp}</span><span><i style="background:var(--ok-soft);border-color:var(--ok)"></i>Geräte (Karte) ${st.device}</span>${st.gateway?'<span><i style="border-style:dashed"></i>Gateway</span>':''}<span><i style="background:var(--surface2)"></i>Frei ${free}</span>${(s.scan_ts&&d.alive.length)?'<span><i style="background:var(--bad-soft);border-color:var(--bad)"></i>Aktiv, nicht eingetragen</span><span><i style="background:var(--ok);border-radius:50%;width:8px;height:8px"></i>antwortet auf Ping</span>':''}</div>
+  <div class="ip-filter"><div class="seg"><button data-m="grid" class="${IP.mode=='grid'?'on':''}" ${big?'disabled':''}>Raster</button><button data-m="list" class="${IP.mode=='list'?'on':''}">Liste</button></div><input id="ipf" placeholder="Filter: IP, Hostname, MAC, Beschreibung …" value="${esc(IP.filter)}"></div><div id="ipbody"></div>`;
+ m.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>ipAction(b.dataset.a,b));
+ m.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{IP.mode=b.dataset.m;ipamMain()});
+ $('#ipf').oninput=e=>{IP.filter=e.target.value;ipBody()};ipBody()}
+function ipRows(){const d=IP.sub,s=d.subnet,ipm={},dvm={};d.ips.forEach(e=>ipm[e.ipn]=e);d.devices.forEach(v=>{if(!dvm[v.ipn])dvm[v.ipn]=v});const al=new Set(d.alive),gw=s.gateway?ip2n(s.gateway):-1;
+ const state=n=>{if(s.bits<=30&&(n==s.first||n==s.last))return{c:'net',t:n==s.first?'Netzadresse':'Broadcast-Adresse'};
+  const e=ipm[n];if(e)return{c:e.status,e,dv:dvm[n]};if(dvm[n])return{c:'dev',dv:dvm[n]};if(n==gw)return{c:'gw'};if(al.has(n))return{c:'unk'};return{c:'free'}};
+ return{ipm,dvm,al,gw,state}}
+function ipBody(){const b=$('#ipbody');if(!b)return;const d=IP.sub,s=d.subnet,R=ipRows(),f=IP.filter.trim().toLowerCase();
+ const txt=(n,x)=>[n2ip(n),x.e?x.e.hostname:'',x.e?x.e.mac:'',x.e?x.e.descr:'',x.dv&&x.dv.name?x.dv.name:'',STL[x.c]||''].join(' ').toLowerCase();
+ const tip=(n,x)=>[n2ip(n),STL[x.c]+(x.t?' ('+x.t+')':''),x.e&&x.e.hostname,x.dv&&(x.dv.name||'Gerät (kein Zugriff)'),x.e&&x.e.mac,x.e&&x.e.descr].filter(Boolean).join(' · ');
+ const nums=[];for(let n=s.ufirst;n<=s.ulast;n++)nums.push(n);
+ if(IP.mode=='grid'){const all=s.bits<=30?[s.first,...nums,s.last]:nums;
+  b.innerHTML=`<div class="ip-grid">${all.map(n=>{const x=R.state(n),hit=!f||txt(n,x).includes(f),lab=s.bits>=24?n&255:((n>>>8)&255)+'.'+(n&255);
+   return `<div class="ic2 ${x.c} ${R.al.has(n)?'al':''}" data-n="${n}" title="${esc(tip(n,x))}" style="${hit?'':'opacity:.18'}">${lab}</div>`}).join('')}</div>`;
+  b.querySelectorAll('[data-n]').forEach(e=>e.onclick=()=>ipCell(+e.dataset.n,R))}
+ else{const rows=nums.map(n=>({n,x:R.state(n)})).filter(r=>r.x.c!='free'&&r.x.c!='net').filter(r=>!f||txt(r.n,r.x).includes(f));
+  b.innerHTML=rows.length?`<div class="ip-tbl"><table class="tb"><tr><th>IP-Adresse</th><th>Name</th><th>MAC</th><th>Status</th><th>Beschreibung</th><th>Zuletzt gesehen</th><th>Geändert</th></tr>${rows.map(({n,x})=>`<tr class="r" data-n="${n}"><td class="mono">${n2ip(n)}</td><td>${esc(x.e&&x.e.hostname||'')}${x.dv?`${x.e&&x.e.hostname?'<br>':''}<small>📍 ${esc(x.dv.name||'Gerät (kein Zugriff)')}</small>`:''}</td><td class="mono">${esc(x.e?x.e.mac:'')}</td><td>${STL[x.c]}</td><td>${esc(x.e?x.e.descr:'')}</td><td>${x.e&&x.e.seen?fmtT(x.e.seen):R.al.has(n)?'beim letzten Scan':'–'}</td><td><small>${x.e?esc(x.e.upd_by)+'<br>'+fmtT(x.e.upd):''}</small></td></tr>`).join('')}</table></div>`:'<div class="muted" style="margin-top:12px">Keine Einträge'+(f?' für diesen Filter':'')+'.</div>';
+  b.querySelectorAll('[data-n]').forEach(e=>e.onclick=()=>ipCell(+e.dataset.n,R))}}
+function ipCell(n,R){const x=R.state(n);if(x.c=='net'||x.c=='gw')return;
+ if(x.c=='dev'||(x.dv&&!x.e)){const v=x.dv;const w=win(n2ip(n),`<p>Diese Adresse gehört zu einem Gerät auf der Karte: <b>${esc(v.name||'Gerät (kein Zugriff)')}</b>.</p>${IP.canEdit?'<p class="muted">Du kannst sie zusätzlich mit Hostname, MAC und Beschreibung eintragen.</p>':''}`,
+  [['Schließen',w=>w.remove()],...(v.id?[['Auf Karte zeigen',w=>{w.remove();focusDev(v.id)}]]:[]),...(IP.canEdit?[['Eintragen …',w=>{w.remove();ipDlg(null,n2ip(n))}]]:[])]);return}
+ if(!IP.canEdit){if(x.e)ipInfo(x.e);return}
+ ipDlg(x.e||null,n2ip(n))}
+function ipInfo(e){msg(e.ip,'<pre>'+esc(`Name: ${e.hostname||'–'}\nMAC: ${e.mac||'–'}\nStatus: ${STL[e.status]}\nBeschreibung: ${e.descr||'–'}\nGeändert: ${e.upd_by} ${fmtT(e.upd)}`)+'</pre>')}
+function ipDlg(e,ip){const s=IP.sub.subnet,x=e||{ip:ip||'',hostname:'',mac:'',status:'used',descr:''};
+ const dv=IP.sub.devices.find(d=>x.ip&&d.ipn==ip2n(x.ip));
+ win(e?'Adresse '+e.ip:'Neue Adresse',`<label>IP-Adresse<input id="pip" value="${esc(x.ip)}" ${e?'readonly':''}></label><label>Hostname<input id="phn" value="${esc(x.hostname)}"></label><label>MAC-Adresse<input id="pmac" value="${esc(x.mac)}" placeholder="aa:bb:cc:dd:ee:ff"></label>
+  <label>Status<select id="pst">${[['used','Belegt'],['reserved','Reserviert'],['dhcp','DHCP-Pool']].map(([v,l])=>`<option value="${v}" ${x.status==v?'selected':''}>${l}</option>`).join('')}</select></label><label>Beschreibung<input id="pds" value="${esc(x.descr)}"></label>
+  ${dv?`<div class="muted">Auf der Karte: <b>${esc(dv.name||'Gerät (kein Zugriff)')}</b></div>`:''}${e&&e.upd?`<div class="muted">Zuletzt geändert von ${esc(e.upd_by)} am ${fmtT(e.upd)}${e.seen?' · zuletzt gesehen '+fmtT(e.seen):''}</div>`:''}<div id="ipres" style="min-height:1.3em"></div>`,
+  [['Abbrechen',w=>w.remove()],['Ping',async w=>{const r=w.querySelector('#ipres');r.textContent='Ping …';const a=await api('ip_ping',{subnet_id:s.id,ip:w.querySelector('#pip').value});r.innerHTML=a.err?`<span class="chip bad">${esc(a.err)}</span>`:a.ms!=null?`<span class="chip ok">antwortet · ${Number(a.ms).toFixed(1)} ms</span>`:'<span class="chip bad">keine Antwort</span>'}],
+   ...(e?[['Löschen',async w=>{if(!confirm('Adresse '+e.ip+' freigeben (Eintrag löschen)?'))return;const a=await api('ip_delete',{id:e.id});if(a.err)return alert(a.err);w.remove();ipam()}]]:[]),
+   ['Speichern',async w=>{const a=await api('ip_save',{subnet_id:s.id,id:e?e.id:undefined,ip:w.querySelector('#pip').value,hostname:w.querySelector('#phn').value,mac:w.querySelector('#pmac').value,status:w.querySelector('#pst').value,descr:w.querySelector('#pds').value});
+    if(a.err)return alert(a.err);w.remove();if(a.warn)alert(a.warn);ipam()}]])}
+function subnetDlg(s){const gid=s?s.group_id:IP.gid,g=IP.groups.find(x=>x.id==gid),x=s||{name:'',cidr:'',vlan:'',gateway:'',descr:''};
+ win(s?'Subnetz bearbeiten':'Neues Subnetz',`<div class="muted">Gruppe: <b>${esc(g?g.name:'')}</b></div><label>Name<input id="sn" value="${esc(x.name)}" placeholder="z. B. Büro LAN"></label><label>Netz (CIDR)<input id="sc" value="${esc(x.cidr)}" placeholder="192.168.10.0/24"></label><label>VLAN<input id="sv" value="${esc(x.vlan)}"></label><label>Gateway<input id="sg" value="${esc(x.gateway)}" placeholder="192.168.10.1"></label><label>Beschreibung<input id="sd" value="${esc(x.descr)}"></label>
+  <small>IPv4, Netzgrößen von /16 bis /32. Subnetze einer Gruppe dürfen sich nicht überschneiden.</small>`,
+  [['Abbrechen',w=>w.remove()],...(s?[['Löschen',async w=>{const n=IP.sub?IP.sub.ips.length:0;if(!confirm('Subnetz „'+s.name+'“ mit allen '+n+' Adress-Einträgen löschen?'))return;const a=await api('subnet_delete',{id:s.id});if(a.err)return alert(a.err);w.remove();IP.sid=null;ipam()}]]:[]),
+   ['Speichern',async w=>{const a=await api('subnet_save',{id:s?s.id:undefined,group_id:gid,name:w.querySelector('#sn').value,cidr:w.querySelector('#sc').value,vlan:w.querySelector('#sv').value,gateway:w.querySelector('#sg').value,descr:w.querySelector('#sd').value});
+    if(a.err)return alert(a.err);w.remove();IP.sid=a.id;ipam()}]])}
+function rangeDlg(){const s=IP.sub.subnet;
+ win('Bereich eintragen',`<label>Von<input id="rf" value="${n2ip(s.ufirst)}"></label><label>Bis<input id="rt" value="${n2ip(Math.min(s.ulast,s.ufirst+9))}"></label><label>Status<select id="rs"><option value="reserved">Reserviert</option><option value="dhcp">DHCP-Pool</option><option value="used">Belegt</option></select></label><label>Beschreibung<input id="rd" placeholder="z. B. DHCP-Bereich"></label><small>Bereits eingetragene Adressen bleiben unverändert. Maximal 1024 Adressen auf einmal.</small>`,
+  [['Abbrechen',w=>w.remove()],['Eintragen',async w=>{const a=await api('ip_range',{subnet_id:s.id,from:w.querySelector('#rf').value,to:w.querySelector('#rt').value,status:w.querySelector('#rs').value,descr:w.querySelector('#rd').value});
+   if(a.err)return alert(a.err);w.remove();ipam();msg('Bereich',`${a.added} Adresse(n) eingetragen`+(a.skipped?`, ${a.skipped} waren schon vorhanden.`:'.'))}]])}
+function importDlg(){const s=IP.sub.subnet;
+ win('CSV-Import',`<small>Eine Adresse pro Zeile: <b>ip;hostname;mac;status;beschreibung</b> (Trennzeichen Semikolon, Komma oder Tab). Status: belegt, reserviert oder dhcp. Eine Kopfzeile ist erlaubt. Vorhandene Adressen werden aktualisiert.</small><textarea id="csv" rows="10" style="width:100%;font-family:ui-monospace,monospace" placeholder="${esc(n2ip(s.ufirst+1))};server01;aa:bb:cc:dd:ee:ff;belegt;Dateiserver"></textarea><input type="file" id="csvf" accept=".csv,.txt">`,
+  [['Abbrechen',w=>w.remove()],['Importieren',async w=>{const a=await api('ip_import',{subnet_id:s.id,csv:w.querySelector('#csv').value});if(a.err)return alert(a.err);w.remove();ipam();
+   msg('Import',`${a.added} neu, ${a.updated} aktualisiert, ${a.skipped} übersprungen.`+((a.errors||[]).length?'\n'+a.errors.map(x=>esc(x)).join('<br>'):''))}]]).querySelector('#csvf').onchange=e=>{const f=e.target.files[0];if(f)f.text().then(t=>$('#csv').value=t)}}
+function ipExport(){const s=IP.sub.subnet,q=v=>String(v??'').replace(/[;\r\n]+/g,' ');
+ const rows=[['ip','hostname','mac','status','beschreibung'],...IP.sub.ips.map(e=>[e.ip,e.hostname,e.mac,e.status,e.descr])];
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(q).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+ a.download=(s.name.replace(/[^\w.-]+/g,'_')||'subnetz')+'_'+s.cidr.replace('/','-')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+async function ipAction(a,btn){const d=IP.sub,s=d.subnet;
+ if(a=='new')ipDlg(null,'');
+ else if(a=='next'){const r=await api('ip_next',{id:s.id});if(r.err)return alert(r.err);ipDlg(null,r.ip)}
+ else if(a=='range')rangeDlg();else if(a=='imp')importDlg();else if(a=='exp')ipExport();
+ else if(a=='edit')subnetDlg(s);
+ else if(a=='scan'){if(!confirm('Alle '+s.total+' Adressen von '+s.cidr+' per Ping prüfen? Das kann bis zu einer Minute dauern.'))return;IP.busy=true;btn.disabled=true;btn.textContent='Scanne …';
+  const r=await api('ip_scan',{id:s.id});IP.busy=false;if(r.err){alert(r.err);return ipam()}await ipam();msg('Scan abgeschlossen',`${r.total} Adressen geprüft: ${r.alive} antworten, davon ${r.unknown} ohne Eintrag (im Raster rot markiert).`)}}
+setInterval(()=>{if(V=='ipam'&&!IP.busy&&!document.querySelector('.win'))ipam()},15000);
 load();setInterval(load,5000);
 </script></body></html>
