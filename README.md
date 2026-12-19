@@ -97,12 +97,33 @@ Verschiedene Gruppen sind strikt getrennt und dürfen dieselben Netze verwenden 
 
 ```
 unzip netmon.zip && cd netmon
-sudo bash install.sh -d netmon.example.com -s     # -s = HTTPS mit selbstsigniertem Zertifikat
+sudo bash install.sh -d netmon.example.com -l -m admin@example.com    # HTTPS mit Let's Encrypt
+sudo bash install.sh -d netmon.intern -s                              # HTTPS selbstsigniert (internes Netz)
 ```
+
+| Option | Bedeutung |
+|---|---|
+| `-d domain` | Servername für Apache (Standard `netmon.local`) |
+| `-p ordner` | Installationsordner (Standard `/var/www/netmon`) |
+| `-l` | HTTPS mit **Let's Encrypt** einrichten |
+| `-m mail` | E-Mail für Let's Encrypt (Ablaufwarnungen, optional) |
+| `-f` | Let's Encrypt auch bei nicht erreichbarer Domain versuchen, ohne Rückfrage |
+| `-s` | selbstsigniertes HTTPS (auch Rückfall, falls Let's Encrypt scheitert) |
 
 Das Script installiert Apache, PHP (SQLite, SNMP, SSH), kopiert nach `/var/www/netmon`, setzt ein zufälliges
 Admin-Passwort (steht am Ende und in `/root/netmon-credentials.txt`), richtet den VirtualHost mit DocumentRoot `public/`
-sowie einen systemd-Timer für `bin/poller.php` ein. Erneutes Ausführen aus einem neueren ZIP = Update, `data/` bleibt erhalten.
+sowie einen systemd-Timer für `bin/poller.php` ein. Erneutes Ausführen aus einem neueren ZIP = Update, `data/` und vorhandene Zertifikate bleiben erhalten.
+
+**Let's Encrypt im Detail**
+
+- **Voraussetzungen:** eine öffentliche Domain (keine IP, kein `.local`/`.lan`), deren DNS-Eintrag auf diesen Server zeigt, und Port 80 (danach 443) aus dem Internet.
+- **Vorabprüfung:** Das Script prüft DNS, ob die Domain auf diesen Server zeigt (lokale und öffentliche IP) und ob ein IPv6-Eintrag passt. Ohne `-l` fragt es im Terminal bei einer erreichbaren Domain, ob Let's Encrypt eingerichtet werden soll.
+- **Domain nicht erreichbar?** Dann zeigt das Script die Gründe, erklärt was nötig ist und fragt: *„Trotzdem mit Let's Encrypt installieren und einen Versuch starten? [j/N]“*. Ohne Terminal (z. B. Automatisierung) gilt „Nein“, außer mit `-f`.
+- **Ablauf:** certbot (Webroot-Verfahren) führt zuerst einen **Testlauf auf dem Staging-System** aus. Das prüft die Erreichbarkeit wirklich von außen, ohne Zertifikat auszustellen und ohne die Limits des Produktivsystems zu belasten. Erst danach wird das Zertifikat angefordert.
+- **Ergebnis:** HTTPS-VirtualHost mit dem Zertifikat, HTTP wird automatisch auf HTTPS umgeleitet, HSTS-Header gesetzt.
+- **Erneuerung:** automatisch über `certbot.timer`; nach jeder Erneuerung lädt ein Hook Apache neu.
+- **Schlägt es fehl,** läuft die Installation trotzdem durch (HTTP, oder selbstsigniert mit `-s`). Das Script zeigt die certbot-Meldung und nennt den Befehl zum späteren Wiederholen: `sudo bash install.sh -d deine.domain.de -l`. Protokoll: `/var/log/letsencrypt/letsencrypt.log`.
+- Eine Firewall (z. B. `ufw allow 80,443/tcp`) und ggf. die Portweiterleitung im Router musst du selbst freigeben.
 
 **Manuell:**
 
