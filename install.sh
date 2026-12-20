@@ -31,6 +31,7 @@ SSL_DIR="${SSL_DIR:-/etc/ssl/netmon}"
 SYSTEMD_DIR="${SYSTEMD_DIR:-/etc/systemd/system}"
 CRED_FILE="${CRED_FILE:-/root/netmon-credentials.txt}"
 PHP_INI_GLOB="${PHP_INI_GLOB:-/etc/php/*/apache2/conf.d}"
+SYSCTL_DIR="${SYSCTL_DIR:-/etc/sysctl.d}"
 TOTAL=7
 
 usage() { sed -n '2,19p' "$0"; }
@@ -191,11 +192,34 @@ chmod 770 "$APP_DIR/data" "$APP_DIR/data/maps"
 ok "Dateien kopiert, data/ gehört www-data"
 
 # ----------------------------------------------------------------------------
-log "3/$TOTAL PHP-Einstellungen (Upload für Kartenhintergründe)"
+log "3/$TOTAL PHP-Einstellungen und Ping-Berechtigung"
 for d in $PHP_INI_GLOB; do
   if [[ -d "$d" ]]; then printf 'upload_max_filesize = 10M\npost_max_size = 12M\n' > "$d/99-netmon.ini"; fi
 done
 ok "Upload-Limit 10 MB"
+# Webserver und Poller laufen als www-data, nicht als root: ICMP-Ping muss für diesen Benutzer erlaubt sein
+www_ping() { runuser -u www-data -- ping -n -c1 -W2 127.0.0.1 >/dev/null 2>&1; }
+if www_ping; then
+  ok "ping funktioniert für den Webserver-Benutzer (www-data)"
+else
+  warn "ping ist für www-data nicht erlaubt (NetMon könnte Geräte sonst nicht anpingen). Berechtigung wird eingerichtet …"
+  apt-get install -y -qq libcap2-bin >/dev/null 2>&1 || true
+  PING_BIN="$(command -v ping || true)"
+  if [[ -n "$PING_BIN" ]] && command -v setcap >/dev/null 2>&1; then setcap cap_net_raw+ep "$(readlink -f "$PING_BIN")" 2>/dev/null || true; fi
+  if ! www_ping; then   # Rückfall: ICMP-Sockets für alle Gruppen erlauben
+    mkdir -p "$SYSCTL_DIR"
+    printf 'net.ipv4.ping_group_range = 0 2147483647\n' > "$SYSCTL_DIR/99-netmon-ping.conf"
+    sysctl -q -p "$SYSCTL_DIR/99-netmon-ping.conf" >/dev/null 2>&1 || true
+  fi
+  if www_ping; then
+    ok "ping-Berechtigung für www-data eingerichtet"
+  else
+    rm -f "$SYSCTL_DIR/99-netmon-ping.conf"
+    warn "ICMP-Ping ist für www-data hier nicht möglich (z. B. in einem unprivilegierten Container)."
+    sub "NetMon nutzt dann automatisch eine TCP-Ersatzprüfung. Für echtes Ping im Container-Host CAP_NET_RAW erlauben"
+    sub "bzw. net.ipv4.ping_group_range setzen. Den Stand zeigt später: Einstellungen → Systemprüfung."
+  fi
+fi
 
 # ----------------------------------------------------------------------------
 log "4/$TOTAL Datenbank initialisieren, Admin-Passwort setzen"

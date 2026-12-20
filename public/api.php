@@ -163,7 +163,7 @@ case 'ip_ping':
 case 'ip_scan':
   $s=$subnetOf($in['id']??0); [,, $uf,$ul,$tot]=subnet_span($s); session_write_close();
   if($tot>254){ $out=['err'=>'Der Scan ist nur für Subnetze bis /24 (max. 254 Adressen) möglich']; break; }
-  exec('ping -c 1 -W 1 127.0.0.1 2>&1',$po,$prc); if($prc===127){ $out=['err'=>'ping ist auf dem Server nicht installiert (Paket iputils-ping)']; break; }
+  $pt=ping_probe('127.0.0.1',1); if($pt['ms']===null){ $out=['err'=>'Der Scan braucht ICMP-Ping, aber der Test schlägt fehl: '.($pt['err']?:'keine Antwort von 127.0.0.1').' (Einstellungen → Systemprüfung)']; break; }
   @set_time_limit(180); $targets=[]; for($n=$uf;$n<=$ul;$n++) $targets[]=n2ip($n);
   $alive=array_map('ipv4n',ping_sweep($targets)); sort($alive);
   q("UPDATE subnets SET alive=?,scan_ts=? WHERE id=?",[json_encode($alive),time(),$s['id']]);
@@ -184,6 +184,7 @@ case 'ip_import':
     else { q("INSERT INTO ips(subnet_id,ip,ipn,hostname,mac,status,descr,upd,upd_by) VALUES(?,?,?,?,?,?,?,?,?)",[$s['id'],n2ip($n),$n,$host,$mac,$st,$ds,time(),$me['username']]); $add++; } }
   $pdo->commit(); audit("IPAM: Import in {$s['name']}: $add neu, $upd aktualisiert, $bad übersprungen"); $out+=['added'=>$add,'updated'=>$upd,'skipped'=>$bad,'errors'=>$errs]; break;
 
+case 'syscheck': $out['rows']=syscheck(); break;
 case 'snmpprobe': // SNMP-Standardabfragen ausprobieren (Admin), nichts wird gespeichert
   $t=['ip'=>trim((string)($in['ip']??'')),'community'=>(string)($in['community']??''),'snmp_ver'=>($in['snmp_ver']??'2c')==='1'?'1':'2c','descr'=>''];
   if(!valid_host($t['ip'])){ $out=['err'=>'Bitte zuerst eine gültige IP / einen Host eintragen']; break; }

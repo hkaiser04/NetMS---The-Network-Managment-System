@@ -91,6 +91,25 @@ Verschiedene Gruppen sind strikt getrennt und dürfen dieselben Netze verwenden 
 - **Import/Export (CSV):** `ip;hostname;mac;status;beschreibung`, Trennzeichen `;` `,` oder Tab, Kopfzeile erlaubt, vorhandene Adressen werden aktualisiert. Der Export lässt sich direkt wieder importieren.
 - Nur IPv4. IPv6 wird (noch) nicht unterstützt.
 
+## Fehlersuche: Ping geht nicht
+
+**Einstellungen → Systemprüfung** (Administrator) prüft als Webserver-Benutzer, ob Ping, `exec()`, SNMP, SSH, Datenbank und Poller funktionieren, und nennt bei Problemen die Ursache und eine Lösung.
+
+NetMon (Webseite und Poller) läuft als `www-data`, nicht als `root`. Pingst du auf der Kommandozeile als root erfolgreich, heißt das nicht, dass `www-data` es darf. Prüfen:
+
+```
+sudo -u www-data ping -c1 127.0.0.1
+```
+
+Meldet das „Operation not permitted“, gib `www-data` das Recht für ICMP (eine der beiden Möglichkeiten; `install.sh` richtet das automatisch ein):
+
+```
+sudo apt install libcap2-bin && sudo setcap cap_net_raw+ep "$(readlink -f $(command -v ping))"
+echo "net.ipv4.ping_group_range = 0 2147483647" | sudo tee /etc/sysctl.d/99-netmon-ping.conf && sudo sysctl --system
+```
+
+In unprivilegierten Containern (LXC/Docker) muss ggf. der Container-Host `CAP_NET_RAW` erlauben. Solange ICMP nicht möglich ist, nutzt NetMon automatisch eine **TCP-Ersatzprüfung** (Ports 443, 80, 22, 3389, 445, 8291, 53) und zeigt den Grund im Hover-Fenster („Ping nicht möglich: …“). Die Ausgabe von `ping` wird sprachunabhängig ausgewertet, auch bei deutscher Systemsprache.
+
 ## Installation
 
 **Automatisch (Debian 12/13, Ubuntu 22.04/24.04):**
@@ -180,7 +199,7 @@ Traps erscheinen unter 🔔 Ereignisse; das betroffene Gerät wird 5 Minuten **o
 
 - Die Rechte werden **serverseitig** bei jeder Anfrage geprüft, das Ausblenden von Menüpunkten ist nur Komfort.
 - 👤 Benutzer (Admin): anlegen, Rolle ändern, Passwort zurücksetzen, löschen. Der letzte Administrator kann nicht gelöscht oder herabgestuft werden. Gelöschte Benutzer verlieren sofort den Zugriff.
-- Jeder Benutzer ändert sein eigenes Passwort über „Passwort ändern“ in der oberen Leiste (mind. 6 Zeichen).
+- Jeder Benutzer ändert sein eigenes Passwort über **Einstellungen → Passwort ändern** (für alle Rollen sichtbar) (mind. 6 Zeichen).
 - 📜 Audit (Admin): Anmeldungen (auch fehlgeschlagene), Skriptausführungen, Geräte-, Benutzer- und Einstellungsänderungen, 180 Tage gespeichert.
 - **Update von Version 1–3:** Das bisherige Admin-Passwort wird automatisch als Benutzer `admin` übernommen. Bei Neuinstallation: admin / admin (rot markierte Warnung, bis das Passwort geändert ist).
 

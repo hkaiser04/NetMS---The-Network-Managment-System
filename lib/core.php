@@ -69,16 +69,47 @@ function setting($k,$v=null){
 }
 function q($sql,$a=[]){ $s=db()->prepare($sql); $s->execute($a); return $s; }
 
-function ping_host($ip){
-  if(!filter_var($ip,FILTER_VALIDATE_IP) && !preg_match('/^[a-z0-9.-]+$/i',$ip)) return null;
-  $out=[]; exec('ping -c1 -W1 '.escapeshellarg($ip).' 2>&1',$out,$rc);
-  if($rc===127){ // kein ping-Binary: TCP-Verbindungstest als Ersatz
-    foreach([80,443,22,8291,161] as $port){ $t=microtime(true); $f=@fsockopen($ip,$port,$en,$es,0.6);
-      if($f){ fclose($f); return round((microtime(true)-$t)*1000,1); } if($en===111) return round((microtime(true)-$t)*1000,1); }
-    return null; }
-  if($rc===0 && preg_match('/time[=<]([\d.]+)/',implode("\n",$out),$m)) return (float)$m[1];
+// ---- Ping: unabhängig von der Systemsprache (Auswertung per Exit-Code, Ausgabe wird auf Englisch erzwungen) ----
+function ping_bin(){ static $b=null; if($b!==null) return $b;
+  foreach(['/usr/bin/ping','/bin/ping','/usr/sbin/ping','/sbin/ping'] as $p) if(@is_executable($p)) return $b=$p; return $b=''; }
+function ping_probe($ip,$count=1){ // => ['ms'=>Antwortzeit|null,'loss'=>%,'err'=>Grund,'fallback'=>true wenn ICMP hier nicht möglich ist]
+  $r=['ms'=>null,'loss'=>100.0,'err'=>'','fallback'=>false];
+  if(!function_exists('exec')){ $r['err']='exec() ist in PHP deaktiviert (disable_functions)'; $r['fallback']=true; return $r; }
+  $bin=ping_bin(); if($bin===''){ $r['err']='ping ist nicht installiert (Paket iputils-ping)'; $r['fallback']=true; return $r; }
+  $base='LC_ALL=C LANG=C LANGUAGE=C '.escapeshellarg($bin).' -n -c '.(int)$count.' -W 1 ';
+  $out=[]; $t0=microtime(true); exec($base.($count>1?'-i 0.2 ':'').escapeshellarg($ip).' 2>&1',$out,$rc);
+  if($rc===2&&$count>1){ $out=[]; $t0=microtime(true); exec($base.escapeshellarg($ip).' 2>&1',$out,$rc); } // Systeme ohne -i 0.2 für Nicht-root
+  $wall=(microtime(true)-$t0)*1000; $txt=trim(implode("\n",$out));
+  if($rc===0){ // mindestens eine Antwort
+    if(preg_match('#=\s*[\d.,]+/([\d.,]+)/#',$txt,$m)) $r['ms']=(float)str_replace(',','.',$m[1]);
+    elseif(preg_match('/(?:time|zeit)[=<]\s*([\d.,]+)/i',$txt,$m)) $r['ms']=(float)str_replace(',','.',$m[1]);
+    else $r['ms']=round($wall/max(1,(int)$count),1);
+    $r['loss']=preg_match('/(\d+(?:[.,]\d+)?)\s*%/',$txt,$m)?(float)str_replace(',','.',$m[1]):0.0; return $r; }
+  if($rc===1) return $r; // keine Antwort
+  $first=''; foreach($out as $l){ $l=trim($l); if($l!==''){ $first=$l; break; } }
+  if($rc===126||$rc===127||preg_match('/operation not permitted|permission denied|not permitted|cap_net_raw|socket:/i',$txt)){
+    $r['err']='ICMP-Ping ist für den Webserver-Benutzer nicht erlaubt'.($first!==''?' ('.$first.')':''); $r['fallback']=true; }
+  elseif(preg_match('/name or service not known|unknown host|temporary failure|nodename/i',$txt)) $r['err']='Name nicht auflösbar';
+  elseif(preg_match('/network is unreachable|no route/i',$txt)) $r['err']='Netz nicht erreichbar ('.$first.')';
+  else $r['err']='ping-Fehler '.$rc.($first!==''?': '.$first:'');
+  return $r;
+}
+function tcp_alive($ip){ // Ersatz, wenn ICMP nicht möglich ist: irgendein Dienst antwortet (auch "Verbindung abgelehnt" zeigt, dass der Host lebt)
+  foreach([443,80,22,3389,445,8291,53] as $port){ $t=microtime(true); $f=@fsockopen($ip,$port,$en,$es,0.5);
+    if($f){ fclose($f); return round((microtime(true)-$t)*1000,1); } if($en===111) return round((microtime(true)-$t)*1000,1); }
   return null;
 }
+function ping_check($ip,$n=1){ // => [ms|null, Detailtext]
+  if(!filter_var($ip,FILTER_VALIDATE_IP)&&!preg_match('/^[a-z0-9.-]+$/i',(string)$ip)) return [null,'ungültige Adresse'];
+  $r=ping_probe($ip,$n);
+  if($r['ms']!==null) return [$r['ms'],$n>1?round($r['loss']).' % Paketverlust':''];
+  if($r['fallback']){
+    $ms=tcp_alive($ip);
+    return [$ms,'Ping nicht möglich: '.$r['err'].' – '.($ms!==null?'TCP-Ersatzprüfung: Host antwortet':'TCP-Ersatzprüfung: keine Antwort')];
+  }
+  return [null,$r['err']!==''?$r['err']:'keine Antwort'.($n>1?' (100 % Paketverlust)':'')];
+}
+function ping_host($ip){ return ping_check($ip,1)[0]; }
 function snmp_get($d,$oid){
   if(!function_exists('snmp2_get')) return null;
   snmp_set_valueretrieval(SNMP_VALUE_PLAIN);
@@ -96,17 +127,6 @@ function snmp_walk($d,$oid){
 const CHECK_MODES=['auto','ping','tcp','http','https','dns','snmp'];
 function valid_host($h){ return $h!=='' && (filter_var($h,FILTER_VALIDATE_IP) || preg_match('/^[a-z0-9.-]+$/i',$h)); }
 function host_url($ip){ return filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_IPV6)?"[$ip]":$ip; }
-function ping_multi($ip,$n=3){ // 3 ICMP-Pakete: online, wenn mindestens eines beantwortet wird
-  if(!valid_host($ip)) return [null,'ungültige Adresse'];
-  $out=[]; exec('ping -c '.(int)$n.' -i 0.2 -W 1 '.escapeshellarg($ip).' 2>&1',$out,$rc);
-  if($rc===2){ $out=[]; exec('ping -c '.(int)$n.' -W 1 '.escapeshellarg($ip).' 2>&1',$out,$rc); } // Systeme ohne -i 0.2 für Nicht-root
-  if($rc===127){ $ms=ping_host($ip); return [$ms,$ms===null?'keine Antwort (ping nicht installiert, TCP-Ersatzprüfung)':'ping nicht installiert, TCP-Ersatzprüfung']; }
-  $t=implode("\n",$out);
-  $loss=preg_match('/(\d+(?:\.\d+)?)% packet loss/',$t,$m)?(float)$m[1]:100.0;
-  $avg=preg_match('#= [\d.]+/([\d.]+)/#',$t,$m2)?(float)$m2[1]:null;
-  if($loss>=100||$avg===null) return [null,'keine Antwort (100 % Paketverlust)'];
-  return [$avg,round($loss).' % Paketverlust'];
-}
 function tcp_check($ip,$port){
   $port=(int)$port; if(!valid_host($ip)||$port<1||$port>65535) return [null,'Port fehlt oder ungültig'];
   $t=microtime(true); $f=@fsockopen($ip,$port,$en,$es,2.0);
@@ -163,13 +183,13 @@ function snmp_check($d){
 function run_check($d,$mode=null){
   $mode=$mode?:($d['chk']??'auto'); if(!in_array($mode,CHECK_MODES,true)) $mode='auto';
   switch($mode){
-    case 'ping':  return ping_multi($d['ip'],3);
+    case 'ping':  return ping_check($d['ip'],3);
     case 'tcp':   return tcp_check($d['ip'],$d['chk_port']??0);
     case 'http':  return http_check($d,false);
     case 'https': return http_check($d,true);
     case 'dns':   return dns_check($d);
     case 'snmp':  return snmp_check($d);
-    default: $ms=ping_host($d['ip']); return [$ms,$ms===null?'keine Antwort':''];
+    default: return ping_check($d['ip'],1);
   }
 }
 function poll_device($d){
@@ -216,7 +236,7 @@ function poll_device($d){
   if($d['last_poll'] && (int)$d['status']!==($up?1:0)) q("INSERT INTO events(ts,device_id,msg) VALUES(?,?,?)",[$now,$d['id'],$d['name'].($up?' ist wieder erreichbar':' ist ausgefallen')]);
   $fails=$up?0:(int)$d['fails']+1; $al=(int)$d['alerted']; $ac=alert_cfg(); $mute=(int)$d['alert_off'];
   if(!$up && !$al && $fails>=max(1,(int)$ac['after'])){ $al=1;
-    if(!$mute&&!empty($ac['events']['down'])) notify('🔴 AUSFALL: '.$d['name'],$d['name'].' ('.$d['ip'].') antwortet nicht mehr'.($strict&&$det?' ['.$det.']':'').($d['last_seen']?' (letzte Antwort: '.date('d.m.Y H:i',$d['last_seen']).')':'').'.',$d['id'],'down'); }
+    if(!$mute&&!empty($ac['events']['down'])) notify('🔴 AUSFALL: '.$d['name'],$d['name'].' ('.$d['ip'].') antwortet nicht mehr'.(($strict||strpos($det,'nicht möglich')!==false)&&$det?' ['.$det.']':'').($d['last_seen']?' (letzte Antwort: '.date('d.m.Y H:i',$d['last_seen']).')':'').'.',$d['id'],'down'); }
   elseif($up && $al){ $al=0;
     if(!$mute&&!empty($ac['events']['up'])) notify('🟢 WIEDER ERREICHBAR: '.$d['name'],$d['name'].' ('.$d['ip'].') ist wieder erreichbar'.($d['last_seen']?'. Ausfalldauer ca. '.fmt_dur($now-$d['last_seen']).'.':'.'),$d['id'],'up'); }
   q("UPDATE devices SET fails=?,alerted=? WHERE id=?",[$fails,$al,$d['id']]);
@@ -249,7 +269,8 @@ function ssh_exec($d,$cmd){
 
 function discover($cidr,$comm){ // nur /24, z.B. 192.168.88.0/24
   if(!preg_match('~^(\d{1,3}\.\d{1,3}\.\d{1,3})\.0/24$~',$cidr,$m)) return [];
-  $p=$m[1]; $o=shell_exec("for i in $(seq 1 254); do (ping -c1 -W1 $p.\$i >/dev/null 2>&1 && echo $p.\$i) & done; wait");
+  $p=$m[1]; $pb=ping_bin(); if($pb==='') return [];
+  $o=shell_exec("for i in $(seq 1 254); do (".escapeshellarg($pb)." -n -c1 -W1 $p.\$i >/dev/null 2>&1 && echo $p.\$i) & done; wait");
   $ips=array_filter(explode("\n",trim((string)$o))); natsort($ips); $r=[];
   foreach($ips as $ip){
     $d=['ip'=>$ip,'community'=>$comm,'snmp_ver'=>'2c'];
@@ -713,7 +734,7 @@ function norm_mac($m){ $m=trim((string)$m); if($m==='') return ''; $h=strtolower
 function ping_sweep($ips,$conc=40){ // parallele Pings, liefert die antwortenden Adressen
   $alive=[]; $run=[]; $queue=array_values($ips); $dn=['file','/dev/null','w'];
   while($queue||$run){
-    while($queue&&count($run)<$conc){ $ip=array_shift($queue); $pr=@proc_open(['ping','-c','1','-W','1','-n',$ip],[1=>$dn,2=>$dn],$pipes); if(is_resource($pr)) $run[$ip]=$pr; }
+    while($queue&&count($run)<$conc){ $ip=array_shift($queue); $pr=@proc_open([ping_bin()?:'ping','-c','1','-W','1','-n',$ip],[1=>$dn,2=>$dn],$pipes); if(is_resource($pr)) $run[$ip]=$pr; }
     foreach($run as $ip=>$pr){ $st=proc_get_status($pr); if(!$st['running']){ if($st['exitcode']===0) $alive[]=$ip; proc_close($pr); unset($run[$ip]); } }
     usleep(20000);
   }
@@ -732,3 +753,31 @@ function subnet_stats($s,$taken=null){
   $used=array_sum($c); return $c+['total'=>$tot,'taken'=>$used,'pct'=>$tot?round($used/$tot*100):0];
 }
 @date_default_timezone_set(app_tz());
+
+// ---- Systemprüfung (Administrator): zeigt, ob der Webserver-Benutzer alles Nötige darf ----
+function syscheck(){
+  $rows=[]; $add=function($n,$st,$d,$h='') use(&$rows){ $rows[]=['name'=>$n,'st'=>$st,'detail'=>$d,'hint'=>$h]; };
+  $user=function_exists('posix_getpwuid')?(posix_getpwuid(posix_geteuid())['name']??'?'):get_current_user();
+  $add('PHP',"ok",PHP_VERSION.' · '.PHP_SAPI.' · läuft als Benutzer „'.$user.'“');
+  $lang=getenv('LC_ALL')?:(getenv('LANG')?:'C'); $add('Systemsprache','ok',$lang.' – NetMon liest ping sprachunabhängig aus');
+  $hasExec=function_exists('exec');
+  $add('PHP exec()',$hasExec?'ok':'bad',$hasExec?'verfügbar':'in php.ini per disable_functions gesperrt',$hasExec?'':'exec aus disable_functions entfernen (Ping, SSH-Skripte und Netzwerksuche brauchen es) und Apache neu starten.');
+  $bin=ping_bin();
+  if($bin===''){ $add('Ping (ICMP)','bad','ping ist nicht installiert','apt install iputils-ping'); }
+  else{
+    $r=ping_probe('127.0.0.1',1);
+    if($r['ms']!==null) $add('Ping (ICMP)','ok',$bin.' · Test 127.0.0.1: '.round($r['ms'],2).' ms als „'.$user.'“');
+    else{ $tcp=$r['fallback']?tcp_alive('127.0.0.1'):null;
+      $add('Ping (ICMP)','bad',($r['err']?:'keine Antwort von 127.0.0.1').($r['fallback']?' – NetMon nutzt solange eine TCP-Ersatzprüfung'.($tcp!==null?' (funktioniert)':' (ohne Antwort)'):''),
+        'Als root ausführen: setcap cap_net_raw+ep "$(readlink -f $(command -v ping))"   oder   echo "net.ipv4.ping_group_range = 0 2147483647" > /etc/sysctl.d/99-netmon-ping.conf && sysctl --system   (in Containern ggf. im Host CAP_NET_RAW erlauben). Test: sudo -u '.$user.' ping -c1 127.0.0.1'); }
+  }
+  $add('SQLite-Datenbank',extension_loaded('pdo_sqlite')&&is_writable(DATA)?'ok':'bad',extension_loaded('pdo_sqlite')?(is_writable(DATA)?'data/ beschreibbar':'data/ ist nicht beschreibbar'):'PHP-Erweiterung pdo_sqlite fehlt',is_writable(DATA)?'':'chown -R www-data:www-data data');
+  $add('SNMP',function_exists('snmp2_get')?'ok':'warn',function_exists('snmp2_get')?'PHP-Erweiterung geladen':'PHP-Erweiterung fehlt – keine SNMP-Abfragen','apt install php-snmp && systemctl restart apache2');
+  $sshpass=''; if($hasExec){ $o=[]; @exec('command -v sshpass 2>/dev/null',$o); $sshpass=trim($o[0]??''); }
+  $ssh=extension_loaded('ssh2')?'PHP-Erweiterung ssh2':($sshpass!==''?'sshpass ('.$sshpass.')':'');
+  $add('SSH (Skripte auf Geräten)',$ssh!==''?'ok':'warn',$ssh!==''?$ssh:'weder php-ssh2 noch sshpass gefunden','apt install sshpass');
+  $mx=(int)q("SELECT MAX(last_poll) FROM devices")->fetchColumn(); $nd=(int)q("SELECT COUNT(*) FROM devices")->fetchColumn();
+  if(!$nd) $add('Poller (Hintergrundabfrage)','ok','noch keine Geräte angelegt');
+  else{ $age=time()-$mx; $add('Poller (Hintergrundabfrage)',$age<180?'ok':'warn','letzte Abfrage vor '.($age<120?$age.' s':round($age/60).' min'),$age<180?'':'systemctl status netmon-poller.timer  (oder Browser offen halten: die Seite fragt selbst ab)'); }
+  return $rows;
+}
