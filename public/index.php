@@ -1,8 +1,8 @@
-<?php require __DIR__.'/../lib/core.php'; if(empty($_SESSION['ok'])){ header('Location: login.php'); exit; } ?>
-<!doctype html><html lang="de"><head><meta charset="utf-8"><title>NetMon</title>
+<?php require __DIR__.'/../lib/core.php'; if(empty($_SESSION['ok'])){ header('Location: login.php'); exit; } $B=brand(); $h=fn($x)=>htmlspecialchars((string)$x,ENT_QUOTES,'UTF-8'); ?>
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title><?=$h($B['name'])?></title><?php if($B['logo']){ ?><link rel="icon" href="<?=$h($B['logo'])?>"><?php } ?>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0e7490">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230e7490' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='5' r='2.4'/%3E%3Ccircle cx='5' cy='18' r='2.4'/%3E%3Ccircle cx='19' cy='18' r='2.4'/%3E%3Cpath d='M12 7.4 6.2 16M12 7.4 17.8 16M7.4 18h9.2'/%3E%3C/svg%3E">
+<?php if(!$B['logo']){ ?><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230e7490' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='5' r='2.4'/%3E%3Ccircle cx='5' cy='18' r='2.4'/%3E%3Ccircle cx='19' cy='18' r='2.4'/%3E%3Cpath d='M12 7.4 6.2 16M12 7.4 17.8 16M7.4 18h9.2'/%3E%3C/svg%3E"><?php } ?>
 <script>(function(){var t=null;try{t=localStorage.getItem('netmon_theme')}catch(e){}if(!t&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)t='dark';document.documentElement.dataset.theme=t||'light'})()</script>
 <style>
 :root{--font:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
@@ -174,9 +174,34 @@ svg#lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .ic2.al::after{content:"";position:absolute;right:2px;top:2px;width:6px;height:6px;border-radius:50%;background:var(--ok)}
 .ip-filter{display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap}.ip-filter input{flex:1;min-width:160px}
 .ip-tbl{overflow:auto;margin-top:10px}.ip-tbl tr.r{cursor:pointer}.ip-tbl tr.r:hover td{background:var(--surface2)}
+
+/* Verbindungen: Beschriftung mit Bandbreite / WLAN-Signal */
+.lk.wifi.ok{stroke-dasharray:1 8}
+.lk-hit{stroke:transparent;stroke-width:16;fill:none;pointer-events:stroke;cursor:pointer}
+.ll{cursor:pointer;pointer-events:all}.ll rect{fill:var(--lblbg);stroke:var(--line);stroke-width:1}.ll:hover rect{stroke:var(--accent)}
+.ll text{font-size:10.5px;fill:var(--ink)}.ll text.w{fill:var(--warn)}.ll text.b{fill:var(--bad);font-weight:600}.ll text.m{fill:var(--muted)}
+
+/* Benutzermenü (Einstellungen), Marke, Bilder */
+.brand img.blogo{height:28px;max-width:150px;object-fit:contain}
+#me{display:inline-flex;align-items:center;gap:6px}
+#me .meb{display:inline-flex;align-items:center;gap:9px;padding:3px 8px 3px 4px;border-radius:10px;border:1px solid transparent;background:none;color:inherit;cursor:pointer;font:inherit}
+#me .meb:hover,#me .meb[aria-expanded=true]{background:var(--surface2);border-color:var(--line)}
+#me .meb svg.cv{width:14px;height:14px;fill:none;stroke:var(--muted);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.n .ic img.dimg{width:36px;height:36px;object-fit:contain;border-radius:6px}.n.down .ic img.dimg{opacity:.65}
+.imgpick{display:flex;flex-wrap:wrap;gap:6px;max-height:150px;overflow:auto;padding:2px}
+.imgpick .it{width:52px;height:52px;display:grid;place-items:center;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);cursor:pointer;position:relative}
+.imgpick .it:hover{border-color:var(--unk)}.imgpick .it.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.imgpick .it img{width:38px;height:38px;object-fit:contain}.imgpick .it svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.6}
+.imgpick .it small{position:absolute;bottom:-1px;left:0;right:0;text-align:center;font-size:9px;color:var(--muted);background:var(--surface);border-radius:0 0 9px 9px}
+.igrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;max-height:46vh;overflow:auto}
+.ig{border:1px solid var(--line);border-radius:10px;padding:8px;display:grid;gap:6px;background:var(--surface)}
+.ig .th{height:70px;display:grid;place-items:center;background:var(--surface2);border-radius:8px}.ig .th img{max-width:90%;max-height:62px;object-fit:contain}
+.ig input{width:100%}
+.blogo-prev{display:grid;place-items:center;min-height:70px;border:1px dashed var(--line);border-radius:10px;background:var(--surface2);padding:8px}.blogo-prev img{max-height:56px;max-width:100%;object-fit:contain}
+.sn.add{border-style:dashed;text-align:center;color:var(--muted)}.sn.add:hover{color:var(--ink);border-color:var(--accent)}
 </style>
 </head><body>
-<header id="bar"><div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2.4"/><circle cx="5" cy="18" r="2.4"/><circle cx="19" cy="18" r="2.4"/><path d="M12 7.4 6.2 16M12 7.4 17.8 16M7.4 18h9.2"/></svg>NetMon</div><div class="seg"><button id="vmap" class="on" onclick="view('map')"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 6.5v13L9 17l6 3 6-2.5v-13L15 7z"/><path d="M9 4v13M15 7v13"/></svg>Karte</button><button id="vdash" onclick="view('dash')"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Dashboard</button><button id="vipam" onclick="view('ipam')"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 17.5h7M17.5 14v7"/></svg>IP-Verwaltung</button></div><button onclick="mapMenu(event)" title="Karte wechseln"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>Karten<svg class="i only" style="margin-left:4px;width:14px;height:14px" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span id="crumb"></span><button id="valsb" onclick="valsMenu(event)" title="Welche Werte im Kartensymbol angezeigt werden"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>Werte</button><span class="sp"></span><button class="adm" onclick="editDev()"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Gerät hinzufügen</button><button onclick="events()"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 21h4"/></svg>Ereignisse</button><button class="adm" onclick="discover()"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>Netzwerksuche</button><button onclick="settingsMenu(event)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Einstellungen<svg class="i only" style="margin-left:4px;width:14px;height:14px" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span id="stat"></span><button id="themeb" class="ghost" onclick="toggleTheme()" aria-label="Zwischen hellem und dunklem Design wechseln" title="Hell / Dunkel"><svg class="i only ic-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><svg class="i only ic-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg></button><span id="me"></span><a class="out" href="logout.php" title="Abmelden" aria-label="Abmelden"><svg class="i only" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></a></header>
+<header id="bar"><div class="brand" id="brand"><?php if($B['logo']){ ?><img class="blogo" src="<?=$h($B['logo'])?>" alt=""><?php } else { ?><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2.4"/><circle cx="5" cy="18" r="2.4"/><circle cx="19" cy="18" r="2.4"/><path d="M12 7.4 6.2 16M12 7.4 17.8 16M7.4 18h9.2"/></svg><?php } ?><span id="bname"><?=$h($B['name'])?></span></div><div class="seg"><button id="vmap" class="on" onclick="view('map')"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 6.5v13L9 17l6 3 6-2.5v-13L15 7z"/><path d="M9 4v13M15 7v13"/></svg>Karte</button><button id="vdash" onclick="view('dash')"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Dashboard</button><button id="vipam" onclick="view('ipam')"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 17.5h7M17.5 14v7"/></svg>IP-Verwaltung</button></div><button onclick="mapMenu(event)" title="Karte wechseln"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>Karten<svg class="i only" style="margin-left:4px;width:14px;height:14px" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span id="crumb"></span><button id="valsb" onclick="valsMenu(event)" title="Welche Werte im Kartensymbol angezeigt werden"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>Werte</button><span class="sp"></span><button class="adm" onclick="editDev()"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Gerät hinzufügen</button><button onclick="events()"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 21h4"/></svg>Ereignisse</button><button class="adm" onclick="discover()"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>Netzwerksuche</button><span id="stat"></span><button id="themeb" class="ghost" onclick="toggleTheme()" aria-label="Zwischen hellem und dunklem Design wechseln" title="Hell / Dunkel"><svg class="i only ic-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><svg class="i only ic-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg></button><span id="me"></span><a class="out" href="logout.php" title="Abmelden" aria-label="Abmelden"><svg class="i only" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></a></header>
 <div id="map"><div id="canvas"><div id="bgimg"></div><svg id="lines"></svg></div></div>
 <div id="dash"></div><div id="ipam"></div><div id="tip"></div><div id="menu"></div><div id="wins"></div>
 <script>
@@ -197,13 +222,57 @@ async function load(){if(drag)return;const r=await api('list');Object.assign(S,r
  const up=S.devices.filter(d=>d.status==1).length;$('#stat').textContent=up+' von '+S.devices.length+' online';$('#stat').dataset.s=up<S.devices.length?'bad':'ok'}
 function render(){const c=$('#canvas');c.querySelectorAll('.n').forEach(e=>e.remove());
  S.devices.filter(d=>d.map_id==M).forEach(d=>{const e=document.createElement('div');e.className='n '+(d.status==1?'up':'down')+(d.trap>0||d.breach>0?' warn':'')+(sel==d.id?' sel':'');e.dataset.id=d.id;e.style.left=d.x+'px';e.style.top=d.y+'px';
-  e.innerHTML=`<div class="ic">${ICONS[d.type]||ICONS.generic}</div><div class="lbl">${esc(d.name)}${d.alert_off==1?' 🔕':''}${(S.ackdev||[]).includes(d.id)?' ✔':''}</div>${valsHtml(d)}`;
-  e.onmousedown=ev=>{if(ev.button)return;hideTip();if(linkFrom){api('link',{a:linkFrom,b:d.id}).then(()=>{linkFrom=null;load()});return}
+  e.innerHTML=`<div class="ic">${devIcon(d)}</div><div class="lbl">${esc(d.name)}${d.alert_off==1?' 🔕':''}${(S.ackdev||[]).includes(d.id)?' ✔':''}</div>${valsHtml(d)}`;
+  e.onmousedown=ev=>{if(ev.button)return;hideTip();if(linkFrom){const a=linkFrom;linkFrom=null;if(a!=d.id)linkDlg(null,a,d.id);return}
    sel=d.id;if(L<1)return;drag={d,e,dx:ev.clientX-d.x,dy:ev.clientY-d.y,moved:0}};
   e.onmouseenter=ev=>{if(drag)return;clearTimeout(tipT);tipT=setTimeout(()=>showTip(d,e),350)};e.onmouseleave=hideTip;
   e.oncontextmenu=ev=>{ev.preventDefault();hideTip();sel=d.id;ctx(d,ev.clientX,ev.clientY)};e.ondblclick=()=>L>=2&&editDev(d);c.appendChild(e)});(S.maps||[]).filter(m=>m.parent_id==M).forEach(mapNode);drawLines();crumb();applyBg();hint()}
+const SIGC=v=>v>=-67?'':v>=-75?'w':'b';
+function linkLabel(l,a,b){ // Beschriftung der Linie: Bandbreite des gewählten Interfaces, bei WLAN zusätzlich die Signalstärke
+  const rows=[],tip=[],sd=[['a',a],['b',b]].map(([k,d])=>({d,i:l['if'+k]})).filter(x=>x.i);
+  const util=i=>i.speed>0?Math.max(i.in,i.out)/i.speed:0;
+  sd.forEach(x=>tip.push(`${x.d.name} · ${x.i.name}: ↓ ${bps(x.i.in)}  ↑ ${bps(x.i.out)}`+(x.i.speed>0?` (Auslastung ${Math.round(util(x.i)*100)} % von ${bps(x.i.speed)})`:'')+(x.i.age>900?' – veraltet':'')));
+  const f=sd.find(x=>x.i.age<=900);
+  if(f){const u=util(f.i);rows.push({t:`${f.i.name}  ↓ ${bps(f.i.in)}  ↑ ${bps(f.i.out)}`,c:u>=.9?'b':u>=.75?'w':''})}
+  if(l.kind=='wifi'){
+    if(l.sig){const g=l.sig;rows.push({t:`📶 ${Math.round(g.v)} dBm`+(g.clients>1?` · Ø ${g.clients} Clients`:''),c:SIGC(g.v)});
+      tip.push(`WLAN: Signal ${Math.round(g.v)} dBm`+(g.noise!=null?`, Rauschen ${Math.round(g.noise)} dBm (SNR ${Math.round(g.v-g.noise)} dB)`:'')+(g.ccq!=null?`, CCQ ${Math.round(g.ccq)} %`:'')+(g.clients>1?`, ${g.clients} Clients (Mittelwert)`:'')+` – Quelle: ${g.src}`)}
+    else if(l.a_if||l.b_if||l.sig_oid){rows.push({t:'📶 –',c:'m'});tip.push('WLAN: kein Signalwert vom Gerät (Interface bzw. OID prüfen)')}}
+  return{rows,tip}}
 function drawLines(){$('#lines').innerHTML=S.links.map(l=>{const a=S.devices.find(d=>d.id==l.a),b=S.devices.find(d=>d.id==l.b);
- return a&&b&&a.map_id==M&&b.map_id==M?`<line class="lk ${a.status==1&&b.status==1?'ok':'bad'}" x1="${a.x+42}" y1="${a.y+22}" x2="${b.x+42}" y2="${b.y+22}"/>`:''}).join('')}
+ if(!(a&&b&&a.map_id==M&&b.map_id==M))return '';
+ const x1=a.x+42,y1=a.y+22,x2=b.x+42,y2=b.y+22,up=a.status==1&&b.status==1,P=`x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"`;
+ let h=`<line class="lk ${l.kind=='wifi'?'wifi ':''}${up?'ok':'bad'}" ${P}/><line class="lk-hit" data-l="${l.id}" ${P}/>`;
+ if(up){const{rows,tip}=linkLabel(l,a,b);if(rows.length){const w=Math.max(...rows.map(r=>[...r.t].length))*6.1+14,hh=rows.length*14+6;
+  h+=`<g class="ll" data-l="${l.id}" transform="translate(${(x1+x2)/2},${(y1+y2)/2})"><title>${esc(tip.join('\n'))}</title><rect x="${-w/2}" y="${-hh/2}" width="${w}" height="${hh}" rx="6"/>${rows.map((r,i)=>`<text class="${r.c}" x="0" y="${-hh/2+14*i+13}" text-anchor="middle">${esc(r.t)}</text>`).join('')}</g>`}}
+ return h}).join('');
+ $('#lines').querySelectorAll('[data-l]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();const l=S.links.find(x=>x.id==e.dataset.l);if(l)(L>=1?linkDlg(l):linkInfo(l))})}
+function linkInfo(l){const a=S.devices.find(d=>d.id==l.a),b=S.devices.find(d=>d.id==l.b);if(!a||!b)return;msg(a.name+' ↔ '+b.name,'<pre>'+esc((linkLabel(l,a,b).tip.join('\n'))||'Keine Messwerte (kein Interface gewählt).')+'</pre>')}
+async function linkDlg(l,aId,bId){
+ const A=S.devices.find(d=>d.id==(l?l.a:aId)),Bd=S.devices.find(d=>d.id==(l?l.b:bId));if(!A||!Bd)return;
+ const x=Object.assign({kind:'cable',a_if:'',b_if:'',sig_oid:'',sig_side:'auto'},l||{}),both=A.snmp&&Bd.snmp;
+ const side=(s,d)=>d.snmp?`<label>Interface an ${esc(d.name)}<select data-if="${s}"><option value="">Lade …</option></select></label><div class="muted" data-ifm="${s}"></div>`:`<div class="muted">${esc(d.name)}: SNMP nicht aktiviert – keine Interface-Auswahl möglich.</div>`;
+ const w=win(l?'Verbindung bearbeiten':'Neue Verbindung',`<div style="font-size:15px"><b>${esc(A.name)}</b> ↔ <b>${esc(Bd.name)}</b></div>
+  <label>Art<select data-k="kind"><option value="cable">Kabel (Ethernet / Glasfaser)</option><option value="wifi">WLAN (Funkstrecke)</option></select></label>
+  ${(A.snmp||Bd.snmp)?'<div class="muted">Mit gewähltem Interface zeigt NetMon die Bandbreite auf der Linie.</div>':'<div class="muted">Keines der beiden Geräte hat SNMP aktiviert. Ohne SNMP kann keine Bandbreite angezeigt werden.</div>'}
+  ${side('a',A)}${side('b',Bd)}
+  <div id="wl"><b>WLAN-Signalstärke</b><div class="muted" style="margin:0">Wird bei MikroTik- und Ubiquiti-Geräten automatisch gelesen (Interface muss gewählt sein). Für andere Hersteller kann eine OID angegeben werden.</div>
+   ${both?`<label>Signal lesen von<select data-k="sig_side"><option value="auto">Automatisch</option><option value="a">${esc(A.name)}</option><option value="b">${esc(Bd.name)}</option></select></label>`:''}
+   <label>Eigene Signal-OID<input data-k="sig_oid" placeholder="optional, z. B. 1.3.6.1.4.1.14988.1.1.1.1.1.4.2"></label></div>`,
+  [['Abbrechen',w=>w.remove()],...(l?[['Löschen',async w=>{if(!confirm('Verbindung '+A.name+' ↔ '+Bd.name+' löschen?'))return;await api('link_del',{id:l.id});w.remove();load()}]]:[]),
+   ['Speichern',async w=>{const o={id:l?l.id:undefined,a:A.id,b:Bd.id};w.querySelectorAll('[data-k]').forEach(i=>o[i.dataset.k]=i.value);w.querySelectorAll('[data-if]').forEach(i=>o[i.dataset.if+'_if']=i.value);
+    const r=await api('link',o);if(r.err)return alert(r.err);w.remove();load()}]]);
+ const kind=w.querySelector('[data-k="kind"]');kind.value=x.kind;w.querySelector('[data-k="sig_oid"]').value=x.sig_oid||'';const ss=w.querySelector('[data-k="sig_side"]');if(ss)ss.value=x.sig_side||'auto';
+ const fill=async(s,d)=>{const sel=w.querySelector(`[data-if="${s}"]`);if(!sel)return;const m=w.querySelector(`[data-ifm="${s}"]`),cur=sel.options.length>1?sel.value:x[s+'_if'];
+  const r=await api('ifaces',{id:d.id}),rows=r.ifaces||[],wifi=kind.value=='wifi';
+  const lab=i=>(i.itype==71?'📶 ':'')+i.name+(i.speed>0?' · '+bps(i.speed):'');
+  const srt=[...rows].sort((p,q)=>wifi?((q.itype==71)-(p.itype==71))||p.idx-q.idx:p.idx-q.idx);
+  sel.innerHTML='<option value="">— kein Interface —</option>'+srt.map(i=>`<option value="${esc(i.name)}">${esc(lab(i))}</option>`).join('')+(cur&&!rows.some(i=>i.name==cur)?`<option value="${esc(cur)}">${esc(cur)} (nicht gefunden)</option>`:'');
+  sel.value=cur||'';if(!sel.value&&!cur&&wifi){const wl=rows.filter(i=>i.itype==71);if(wl.length==1)sel.value=wl[0].name}
+  m.innerHTML=rows.length?'':'Noch keine Interface-Daten vom Gerät. <button type="button" data-poll="'+s+'">Jetzt abfragen</button>';
+  const pb=m.querySelector('[data-poll]');if(pb)pb.onclick=async()=>{pb.disabled=true;pb.textContent='Frage ab …';await api('poll',{id:d.id});fill(s,d)}};
+ const upd=()=>{w.querySelector('#wl').style.display=kind.value=='wifi'?'':'none'};
+ kind.onchange=()=>{upd();fill('a',A);fill('b',Bd)};upd();fill('a',A);fill('b',Bd)}
 addEventListener('mousemove',ev=>{if(!drag)return;const m=$('#map'),x=Math.max(0,Math.round((ev.clientX-drag.dx)/10)*10),y=Math.max(0,Math.round((ev.clientY-drag.dy)/10)*10);
  if(x!=drag.d.x||y!=drag.d.y)drag.moved=1;drag.d.x=x;drag.d.y=y;drag.e.style.left=x+'px';drag.e.style.top=y+'px';drawLines()});
 addEventListener('mouseup',()=>{if(drag){if(drag.moved)api(drag.map?'map_move':'move',{id:drag.d.id,x:drag.d.x,y:drag.d.y});drag=null}});
@@ -254,7 +323,7 @@ const CHKH={auto:'Ping; antwortet nur SNMP, gilt das Gerät trotzdem als online.
  tcp:'Online, wenn der TCP-Port eine Verbindung annimmt (z. B. 22 SSH, 443, 3389, 8291 Winbox). Gut für Server, die kein Ping beantworten.',http:'Online bei Antwort 200–399. Optional: Seite muss einen Suchtext enthalten.',https:'Wie HTTP, Zertifikat wird nicht geprüft (selbstsignierte Zertifikate sind erlaubt); Ablaufdatum wird angezeigt.',
  dns:'Schickt eine DNS-Anfrage direkt an das Gerät (Router/DNS-Server). Online, wenn es den Namen auflöst.',snmp:'Online, wenn das Gerät auf SNMP (sysDescr) antwortet. Community muss eingetragen sein.'};
 const SQ={cpu:['CPU-Last','Durchschnitt aller Kerne in %'],mem:['RAM','Auslastung in % (Linux: ohne Cache)'],swap:['Swap / virtueller Speicher','Auslastung in %'],disk:['Festplatten / Partitionen','Belegung je Laufwerk in % (max. 8, ohne tmpfs/Pseudo-Laufwerke)'],load:['Load Average','1 / 5 / 15 Minuten (Linux, net-snmp)'],procs:['Prozesse','Anzahl laufender Prozesse'],uptime:['Betriebszeit','Laufzeit seit Neustart in Tagen'],temp:['Temperaturen','MikroTik, ENTITY-MIB, lm-sensors']};
-function editDev(d,px,py){const x=Object.assign({name:'',ip:'',type:'router',snmp_ver:'2c',community:'public',ssh_user:'',ssh_port:22,chk:'auto',chk_port:'',chk_path:'',chk_expect:''},d||{});if(!x.chk_port)x.chk_port='';
+function editDev(d,px,py){const x=Object.assign({name:'',ip:'',type:'router',image_id:0,snmp_ver:'2c',community:'public',ssh_user:'',ssh_port:22,chk:'auto',chk_port:'',chk_path:'',chk_expect:''},d||{});if(!x.chk_port)x.chk_port='';
  const f=(k,l,t='text')=>`<label>${l}<input data-k="${k}" type="${t}" value="${esc(x[k])}"></label>`;
  const sel0=(d?String(d.snmp_checks??'cpu,mem,temp'):'cpu,mem,disk,temp').split(',').filter(Boolean);
  const qb=`<b>SNMP-Standardabfragen</b><div class="muted" style="margin:0">Welche Werte soll NetMon per SNMP lesen? Sie erscheinen als Sensoren (Hover-Fenster, Rechtsklick → Sensoren) und können mit Schwellwerten überwacht werden. Nicht gewählte Abfragen werden nicht ausgeführt.</div>
@@ -262,6 +331,7 @@ function editDev(d,px,py){const x=Object.assign({name:'',ip:'',type:'router',snm
   <div class="row"><button type="button" id="qall">Alle</button><button type="button" id="qnone">Keine</button><button type="button" id="qdef">Standard</button><button type="button" id="qtest">Abfragen testen</button></div><div id="snmpres"></div>`;
  const w=win(d?'Gerät bearbeiten':'Neues Gerät',f('name','Name')+f('ip','IP / Host')+
  `<label>Typ<select data-k="type">${Object.keys(ICONS).map(t=>`<option value="${t}" ${t==x.type?'selected':''}>${TYPES[t]}</option>`).join('')}</select></label>
+  <b>Symbol / Bild</b><div class="imgpick" id="ipick"></div><input type="hidden" data-k="image_id" value="${esc(x.image_id||0)}"><div class="muted" style="margin:-2px 0 6px">Eigene Bilder fügst du unter <a href="#" id="ipm">Einstellungen → Geräte-Bilder</a> hinzu.</div>
   <label>Prüfart (Ist das Gerät aktiv?)<select data-k="chk">${Object.keys(CHK).map(t=>`<option value="${t}" ${t==x.chk?'selected':''}>${CHK[t]}</option>`).join('')}</select></label>
   <div class="muted" id="chkh" style="margin:-2px 0 6px"></div>
   <div id="chkx"><label id="lpo">Port<input data-k="chk_port" type="number" min="1" max="65535" value="${esc(x.chk_port)}"></label><label id="lpa">Pfad<input data-k="chk_path" type="text" value="${esc(x.chk_path)}"></label><label id="lex">Muss enthalten (optional)<input data-k="chk_expect" type="text" value="${esc(x.chk_expect)}"></label></div>
@@ -281,6 +351,12 @@ function editDev(d,px,py){const x=Object.assign({name:'',ip:'',type:'router',snm
   lab('lpa',m=='dns'?'Abzufragender Name':'Pfad',m=='dns'?'example.com':'/');
   w.querySelector('#chkres').textContent=''};
  sel.onchange=upd;upd();
+ const pk=w.querySelector('#ipick'),hid=w.querySelector('[data-k="image_id"]'),tsel=w.querySelector('[data-k="type"]');
+ const drawPick=async()=>{const r=await api('images'),I=r.images||[];
+  pk.innerHTML=`<div class="it ${+hid.value?'':'on'}" data-id="0" title="Standard-Symbol des Gerätetyps"><span class="ti">${ICONS[tsel.value]||ICONS.generic}</span><small>Standard</small></div>`+I.map(i=>`<div class="it ${+hid.value==i.id?'on':''}" data-id="${i.id}" title="${esc(i.name)}"><img src="asset.php?i=${i.id}&v=${i.ver}" alt="${esc(i.name)}"></div>`).join('')+(I.length?'':'<span class="muted" style="align-self:center;margin-left:8px">Noch keine eigenen Bilder.</span>');
+  pk.querySelectorAll('.it').forEach(t=>t.onclick=()=>{hid.value=t.dataset.id;pk.querySelectorAll('.it').forEach(o=>o.classList.toggle('on',o===t))})};
+ pk._refresh=drawPick;tsel.addEventListener('change',()=>{const t=pk.querySelector('.it[data-id="0"] .ti');if(t)t.innerHTML=ICONS[tsel.value]||ICONS.generic});
+ w.querySelector('#ipm').onclick=e=>{e.preventDefault();imagesMgr()};drawPick();
  const qs=()=>[...w.querySelectorAll('[data-q]')];
  w.querySelector('#qall').onclick=()=>qs().forEach(i=>i.checked=true);
  w.querySelector('#qnone').onclick=()=>qs().forEach(i=>i.checked=false);
@@ -322,9 +398,11 @@ async function sensors(d){const r=await api('sensors',{id:d.id});
   [...(L>=2?[['Schwellwerte …',w=>{w.remove();thresholds(d.id)}]]:[]),['Schließen',w=>w.remove()],['Hinzufügen',async w=>{const g=i=>w.querySelector('#'+i).value;if(!g('sn')||!g('so'))return;
    await api('csensor_save',{id:d.id,name:g('sn'),oid:g('so'),unit:g('su'),factor:g('sf')});w.remove();msg('Sensor angelegt','Der erste Wert erscheint nach der nächsten Abfrage (max. '+S.settings.poll_interval+' s).')}]]);
  w.querySelectorAll('[data-x]').forEach(a=>a.onclick=async e=>{e.preventDefault();await api('csensor_delete',{id:a.dataset.x});w.remove();sensors(d)})}
-function settingsMenu(ev){ev.stopPropagation();const m=$('#menu'),it=[['Allgemein (Menü, Skripte, Intervall) …',()=>settings()],['Karten verwalten …',()=>mapsMgr()],['Schwellwerte (Sensoren, Interfaces, Ausfall) …',()=>thresholds()],['Alarme (E-Mail, Telegram, WhatsApp) …',()=>alarms()],['Alarm-Empfänger (pro Karte) …',()=>recipients()],['Leitungsgeschwindigkeit …',()=>ifspeeds()],['Gruppen (Karten, Mitglieder) …',()=>groupsMgr()],['Benutzer …',()=>users()],['Audit-Log …',()=>audit()],['Systemprüfung (Ping, SNMP, SSH, Poller) …',()=>syscheck()]],pw=['Passwort ändern …',()=>passwd()],items=L>=2?[...it,'-',pw]:[pw];
- m.innerHTML=items.map((x,i)=>x==='-'?'<hr>':`<div data-i="${i}">${x[0]}</div>`).join('');const b=ev.currentTarget.getBoundingClientRect();
- m.style.display='block';m.style.left=Math.max(4,Math.min(b.left,innerWidth-m.offsetWidth-8))+'px';m.style.top=b.bottom+'px';
+function settingsMenu(ev){ev.stopPropagation();const m=$('#menu'),R={viewer:'Betrachter',operator:'Operator',admin:'Administrator'},
+ it=[['Anwendung (Name, Logo) …',()=>brandDlg()],['Geräte-Bilder …',()=>imagesMgr()],['Allgemein (Menü, Skripte, Intervall) …',()=>settings()],['Karten verwalten …',()=>mapsMgr()],['Schwellwerte (Sensoren, Interfaces, Ausfall) …',()=>thresholds()],['Alarme (E-Mail, Telegram, WhatsApp) …',()=>alarms()],['Alarm-Empfänger (pro Karte) …',()=>recipients()],['Leitungsgeschwindigkeit …',()=>ifspeeds()],['Gruppen (Karten, Mitglieder) …',()=>groupsMgr()],['Benutzer …',()=>users()],['Audit-Log …',()=>audit()],['Systemprüfung (Ping, SNMP, SSH, Poller) …',()=>syscheck()]],
+ pw=['Passwort ändern …',()=>passwd()],items=L>=2?[...it,'-',pw]:[pw];
+ m.innerHTML=`<div class="hd">${esc(S.me.name)} · ${R[S.me.role]||''}</div>`+items.map((x,i)=>x==='-'?'<hr>':`<div data-i="${i}">${x[0]}</div>`).join('');const b=ev.currentTarget.getBoundingClientRect();
+ m.style.display='block';m.style.left=Math.max(4,Math.min(b.right-m.offsetWidth,innerWidth-m.offsetWidth-8))+'px';m.style.top=(b.bottom+4)+'px';
  m.querySelectorAll('[data-i]').forEach(e=>e.onclick=()=>{m.style.display='none';items[e.dataset.i][1]()})}
 async function thresholds(dev=0){const r=await api('th_list');
  const PRE=[['sensor','cpu','',90,5],['sensor','mem','',90,5],['sensor','swap','',80,10],['sensor','disk*','',90,10],['sensor','temp','',80,0],['sensor','ctemp','',80,0],['sensor','ent*','',80,0],['sensor','lm*','',80,0],['if','*','util',80,10],['ifdown','*','watch',0,1]];
@@ -465,7 +543,7 @@ function mapsMgr(){const row=(m,dep)=>`<div class="row" style="padding-left:${de
  w.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{w.remove();delMap(mapById(b.dataset.x))})}
 let L=0,V='map',M=+(localStorage.getItem('netmon_map')||1);
 function userbar(){const m=S.me,R={viewer:'Betrachter',operator:'Operator',admin:'Administrator'};
- $('#me').innerHTML=`<span class="av">${esc(m.name.slice(0,2).toUpperCase())}</span><span class="un">${esc(m.name)}<small>${R[m.role]}</small></span>`+(m.defpw?'<a class="chip bad" href="#" onclick="passwd();return false" title="Jetzt Passwort ändern">Standardpasswort ändern</a>':'');
+ $('#me').innerHTML=`<button class="meb" id="meb" onclick="settingsMenu(event)" aria-haspopup="menu" title="Einstellungen und Konto"><span class="av">${esc(m.name.slice(0,2).toUpperCase())}</span><span class="un">${esc(m.name)}<small>${R[m.role]}</small></span><svg class="cv" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`+(m.defpw?'<a class="chip bad" href="#" onclick="passwd();return false" title="Jetzt Passwort ändern">Standardpasswort ändern</a>':'');applyBrand();
  document.querySelectorAll('.adm').forEach(e=>e.style.display=L>=2?'inline-block':'none')}
 function passwd(){win('Passwort ändern',`<label>Altes Passwort<input id="po" type="password"></label><label>Neues Passwort<input id="pn" type="password"></label>`,
  [['Abbrechen',w=>w.remove()],['Ändern',async w=>{const x=await api('passwd',{old:w.querySelector('#po').value,new:w.querySelector('#pn').value});
@@ -566,7 +644,7 @@ async function groupsMgr(){const r=await api('groups');
   [['Schließen',w=>w.remove()],['Neue Gruppe …',()=>groupDlg(null,r)]]);
  w.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>groupDlg(r.groups.find(g=>g.id==b.dataset.e),r));
  w.querySelectorAll('[data-d]').forEach(b=>b.onclick=async()=>{const g=r.groups.find(x=>x.id==b.dataset.d);if(!confirm('Gruppe „'+g.name+'“ löschen? Die Mitglieder verlieren die Karten dieser Gruppe.'))return;const x=await api('group_delete',{id:g.id});if(x.err)return alert(x.err);reopen('Benutzergruppen',groupsMgr);load()})}
-function groupDlg(g,r){const x=g||{name:'',descr:'',maps:[],users:[]};
+function groupDlg(g,r,cb){const x=g||{name:'',descr:'',maps:[],users:[]};
  const tree=(p,d)=>r.maps.filter(m=>m.parent_id==p).map(m=>`<label class="chk" style="padding-left:${d*18}px"><input type="checkbox" data-m="${m.id}" ${x.maps.includes(m.id)?'checked':''}>🗂 ${esc(m.name)}</label>`+tree(m.id,d+1)).join('');
  win(g?'Gruppe bearbeiten':'Neue Gruppe',`<label>Name<input id="gn" value="${esc(x.name)}"></label><label>Beschreibung<input id="gd" value="${esc(x.descr)}"></label>
   <b>Karten der Gruppe</b><div class="pick">${tree(0,0)||'<i>keine Karten vorhanden</i>'}</div>
@@ -574,7 +652,7 @@ function groupDlg(g,r){const x=g||{name:'',descr:'',maps:[],users:[]};
   <small>Untermaps gewählter Karten sind automatisch enthalten. Administratoren sehen immer alle Karten und alle Gruppen. Benutzer mit der Einstellung „Alle Karten“ sind nicht eingeschränkt.</small>`,
   [['Abbrechen',w=>w.remove()],['Speichern',async w=>{const o=await api('group_save',{id:g?g.id:undefined,name:w.querySelector('#gn').value,descr:w.querySelector('#gd').value,
    maps:[...w.querySelectorAll('[data-m]:checked')].map(i=>+i.dataset.m),users:[...w.querySelectorAll('[data-u]:checked')].map(i=>+i.dataset.u)});
-   if(o.err)return alert(o.err);w.remove();reopen('Benutzergruppen',groupsMgr);load()}]])}
+   if(o.err)return alert(o.err);w.remove();if(cb){cb();return}reopen('Benutzergruppen',groupsMgr);load()}]])}
 
 // ================= IP-Verwaltung =================
 const IP={gid:+(localStorage.getItem('netmon_ipgrp')||0),sid:null,mode:'grid',filter:'',groups:[],sub:null,canEdit:false,isAdmin:false,busy:false};
@@ -588,18 +666,19 @@ async function ipam(){if(V!='ipam')return;const r=await api('ipam_groups');if(V!
  IP.sub=null;if(IP.sid){const d=await api('ipam_subnet',{id:IP.sid});if(d.subnet)IP.sub=d;else IP.sid=null}
  ipamRender()}
 function ipamRender(){const el=$('#ipam'),g=IP.groups.find(x=>x.id==IP.gid);
- if(!IP.groups.length){el.innerHTML=`<div class="ip-head"><h2>IP-Verwaltung</h2></div><div class="panel" style="padding:18px">${IP.isAdmin?'Es gibt noch keine Gruppe. Die IP-Adressen werden pro Gruppe gemeinsam verwaltet – lege unter <b>Einstellungen → Gruppen</b> eine Gruppe an.':'Dir ist keine Gruppe zugeordnet. Bitte einen Administrator, dich in eine Gruppe aufzunehmen.'}</div>`;return}
+ if(!IP.groups.length){el.innerHTML=`<div class="ip-head"><h2>IP-Verwaltung</h2></div><div class="panel" style="padding:18px">${IP.isAdmin?'Es gibt noch keine Gruppe. Die IP-Adressen werden pro Gruppe gemeinsam verwaltet. Lege zuerst eine Gruppe an, danach kannst du Subnetze mit Name und Verwendung erfassen.<div style="margin-top:12px"><button id="ipnewgrp" class="primary">Gruppe anlegen …</button></div>':'Dir ist keine Gruppe zugeordnet. Bitte einen Administrator, dich in eine Gruppe aufzunehmen.'}</div>`;
+  const ng=$('#ipnewgrp');if(ng)ng.onclick=async()=>{const r=await api('groups');groupDlg(null,r,()=>{load();ipam()})};return}
  el.innerHTML=`<div class="ip-head"><h2>IP-Verwaltung</h2><label style="display:flex;gap:8px;align-items:center">Gruppe<select id="ipg">${IP.groups.map(x=>`<option value="${x.id}" ${x.id==IP.gid?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label><span class="sp"></span>${IP.canEdit?'<button id="ipnewsub" class="primary">+ Subnetz</button>':''}</div>
-  <div class="ip-cols"><aside class="ip-list">${g.subnets.length?g.subnets.map(s=>{const st=s.stats,c=st.pct>=90?' b':st.pct>=75?' w':'';return `<div class="sn ${s.id==IP.sid?'on':''}" data-s="${s.id}"><b>${esc(s.name)}</b><div class="m"><span class="mono">${esc(s.cidr)}</span>${s.vlan?' · VLAN '+esc(s.vlan):''}</div><div class="ubar${c}"><i style="width:${Math.min(100,st.pct)}%"></i></div><div class="m">${st.taken} von ${st.total} belegt (${st.pct} %)</div></div>`}).join(''):`<div class="muted">In dieser Gruppe gibt es noch kein Subnetz.${IP.canEdit?' Lege mit „+ Subnetz“ das erste an.':''}</div>`}</aside>
+  <div class="ip-cols"><aside class="ip-list">${g.subnets.length?g.subnets.map(s=>{const st=s.stats,c=st.pct>=90?' b':st.pct>=75?' w':'';return `<div class="sn ${s.id==IP.sid?'on':''}" data-s="${s.id}"><b>${esc(s.name)}</b>${s.purpose?`<div class="m" style="color:var(--ink)">${esc(s.purpose)}</div>`:''}<div class="m"><span class="mono">${esc(s.cidr)}</span>${s.vlan?' · VLAN '+esc(s.vlan):''}</div><div class="ubar${c}"><i style="width:${Math.min(100,st.pct)}%"></i></div><div class="m">${st.taken} von ${st.total} belegt (${st.pct} %)</div></div>`}).join(''):`<div class="muted">In dieser Gruppe gibt es noch kein Subnetz.${IP.canEdit?' Lege mit „+ Subnetz“ das erste an (Name, Verwendung, Netz).':''}</div>`}${IP.canEdit?'<div class="sn add" id="ipaddsub">＋ Neues Subnetz</div>':''}</aside>
   <section class="ip-main" id="ipmain"></section></div>`;
  $('#ipg').onchange=e=>{IP.gid=+e.target.value;try{localStorage.setItem('netmon_ipgrp',IP.gid)}catch(x){}IP.sid=null;ipam()};
- if($('#ipnewsub'))$('#ipnewsub').onclick=()=>subnetDlg(null);
+ if($('#ipnewsub'))$('#ipnewsub').onclick=()=>subnetDlg(null);if($('#ipaddsub'))$('#ipaddsub').onclick=()=>subnetDlg(null);
  el.querySelectorAll('[data-s]').forEach(e=>e.onclick=()=>{IP.sid=+e.dataset.s;IP.filter='';ipam()});
  ipamMain()}
 function ipamMain(){const m=$('#ipmain');if(!m)return;if(!IP.sub){m.innerHTML='<div class="muted">Subnetz links auswählen.</div>';return}
  const d=IP.sub,s=d.subnet,st=d.stats,free=st.total-st.taken,big=s.total>1024;if(big)IP.mode='list';
  const E=IP.canEdit;
- m.innerHTML=`<div class="ip-t"><div><h3>${esc(s.name)} <span class="mono">${esc(s.cidr)}</span>${s.vlan?` <span class="chip">VLAN ${esc(s.vlan)}</span>`:''}</h3><div class="muted">${s.gateway?'Gateway '+esc(s.gateway)+' · ':''}${st.total} nutzbare Adressen${s.descr?' · '+esc(s.descr):''}${s.scan_ts?' · letzter Scan '+fmtT(s.scan_ts):''}</div></div>
+ m.innerHTML=`<div class="ip-t"><div><h3>${esc(s.name)} <span class="mono">${esc(s.cidr)}</span>${s.purpose?` <span class="chip ok">${esc(s.purpose)}</span>`:''}${s.vlan?` <span class="chip">VLAN ${esc(s.vlan)}</span>`:''}</h3><div class="muted">${s.gateway?'Gateway '+esc(s.gateway)+' · ':''}${st.total} nutzbare Adressen${s.descr?' · '+esc(s.descr):''}${s.scan_ts?' · letzter Scan '+fmtT(s.scan_ts):''}</div></div>
   <div class="ip-act">${E?'<button data-a="next">Nächste freie Adresse</button><button data-a="new">Neue Adresse</button><button data-a="range">Bereich …</button><button data-a="scan" '+(s.total>254?'disabled title="Scan nur bis /24"':'')+'>Scannen</button><button data-a="imp">Import</button>':''}<button data-a="exp">Export CSV</button>${E?'<button data-a="edit">Subnetz bearbeiten</button>':''}</div></div>
   <div class="ip-stats"><span><i style="background:var(--accent-soft);border-color:var(--accent)"></i>Belegt ${st.used}</span><span><i style="background:var(--warn-soft);border-color:var(--warn)"></i>Reserviert ${st.reserved}</span><span><i style="background:var(--line2);border-color:var(--unk)"></i>DHCP ${st.dhcp}</span><span><i style="background:var(--ok-soft);border-color:var(--ok)"></i>Geräte (Karte) ${st.device}</span>${st.gateway?'<span><i style="border-style:dashed"></i>Gateway</span>':''}<span><i style="background:var(--surface2)"></i>Frei ${free}</span>${(s.scan_ts&&d.alive.length)?'<span><i style="background:var(--bad-soft);border-color:var(--bad)"></i>Aktiv, nicht eingetragen</span><span><i style="background:var(--ok);border-radius:50%;width:8px;height:8px"></i>antwortet auf Ping</span>':''}</div>
   <div class="ip-filter"><div class="seg"><button data-m="grid" class="${IP.mode=='grid'?'on':''}" ${big?'disabled':''}>Raster</button><button data-m="list" class="${IP.mode=='list'?'on':''}">Liste</button></div><input id="ipf" placeholder="Filter: IP, Hostname, MAC, Beschreibung …" value="${esc(IP.filter)}"></div><div id="ipbody"></div>`;
@@ -636,11 +715,11 @@ function ipDlg(e,ip){const s=IP.sub.subnet,x=e||{ip:ip||'',hostname:'',mac:'',st
    ...(e?[['Löschen',async w=>{if(!confirm('Adresse '+e.ip+' freigeben (Eintrag löschen)?'))return;const a=await api('ip_delete',{id:e.id});if(a.err)return alert(a.err);w.remove();ipam()}]]:[]),
    ['Speichern',async w=>{const a=await api('ip_save',{subnet_id:s.id,id:e?e.id:undefined,ip:w.querySelector('#pip').value,hostname:w.querySelector('#phn').value,mac:w.querySelector('#pmac').value,status:w.querySelector('#pst').value,descr:w.querySelector('#pds').value});
     if(a.err)return alert(a.err);w.remove();if(a.warn)alert(a.warn);ipam()}]])}
-function subnetDlg(s){const gid=s?s.group_id:IP.gid,g=IP.groups.find(x=>x.id==gid),x=s||{name:'',cidr:'',vlan:'',gateway:'',descr:''};
- win(s?'Subnetz bearbeiten':'Neues Subnetz',`<div class="muted">Gruppe: <b>${esc(g?g.name:'')}</b></div><label>Name<input id="sn" value="${esc(x.name)}" placeholder="z. B. Büro LAN"></label><label>Netz (CIDR)<input id="sc" value="${esc(x.cidr)}" placeholder="192.168.10.0/24"></label><label>VLAN<input id="sv" value="${esc(x.vlan)}"></label><label>Gateway<input id="sg" value="${esc(x.gateway)}" placeholder="192.168.10.1"></label><label>Beschreibung<input id="sd" value="${esc(x.descr)}"></label>
+function subnetDlg(s){const gid=s?s.group_id:IP.gid,g=IP.groups.find(x=>x.id==gid),x=s||{name:'',purpose:'',cidr:'',vlan:'',gateway:'',descr:''};
+ win(s?'Subnetz bearbeiten':'Neues Subnetz',`<div class="muted">Gruppe: <b>${esc(g?g.name:'')}</b></div><label>Name<input id="sn" value="${esc(x.name)}" placeholder="z. B. Büro LAN"></label><label>Verwendung<input id="su" list="purl" value="${esc(x.purpose||'')}" placeholder="z. B. Server, Gäste-WLAN, VoIP"></label><datalist id="purl">${['Server','Arbeitsplätze (Clients)','WLAN','Gäste-WLAN','VoIP / Telefonie','Management','DMZ','Drucker','Kameras / Überwachung','IoT / Gebäudetechnik','Transfernetz / WAN','VPN'].map(v=>`<option value="${v}">`).join('')}</datalist><label>Netz (CIDR)<input id="sc" value="${esc(x.cidr)}" placeholder="192.168.10.0/24"></label><label>VLAN<input id="sv" value="${esc(x.vlan)}"></label><label>Gateway<input id="sg" value="${esc(x.gateway)}" placeholder="192.168.10.1"></label><label>Beschreibung<input id="sd" value="${esc(x.descr)}"></label>
   <small>IPv4, Netzgrößen von /16 bis /32. Subnetze einer Gruppe dürfen sich nicht überschneiden.</small>`,
   [['Abbrechen',w=>w.remove()],...(s?[['Löschen',async w=>{const n=IP.sub?IP.sub.ips.length:0;if(!confirm('Subnetz „'+s.name+'“ mit allen '+n+' Adress-Einträgen löschen?'))return;const a=await api('subnet_delete',{id:s.id});if(a.err)return alert(a.err);w.remove();IP.sid=null;ipam()}]]:[]),
-   ['Speichern',async w=>{const a=await api('subnet_save',{id:s?s.id:undefined,group_id:gid,name:w.querySelector('#sn').value,cidr:w.querySelector('#sc').value,vlan:w.querySelector('#sv').value,gateway:w.querySelector('#sg').value,descr:w.querySelector('#sd').value});
+   ['Speichern',async w=>{const a=await api('subnet_save',{id:s?s.id:undefined,group_id:gid,name:w.querySelector('#sn').value,purpose:w.querySelector('#su').value,cidr:w.querySelector('#sc').value,vlan:w.querySelector('#sv').value,gateway:w.querySelector('#sg').value,descr:w.querySelector('#sd').value});
     if(a.err)return alert(a.err);w.remove();IP.sid=a.id;ipam()}]])}
 function rangeDlg(){const s=IP.sub.subnet;
  win('Bereich eintragen',`<label>Von<input id="rf" value="${n2ip(s.ufirst)}"></label><label>Bis<input id="rt" value="${n2ip(Math.min(s.ulast,s.ufirst+9))}"></label><label>Status<select id="rs"><option value="reserved">Reserviert</option><option value="dhcp">DHCP-Pool</option><option value="used">Belegt</option></select></label><label>Beschreibung<input id="rd" placeholder="z. B. DHCP-Bereich"></label><small>Bereits eingetragene Adressen bleiben unverändert. Maximal 1024 Adressen auf einmal.</small>`,
@@ -666,5 +745,36 @@ setInterval(()=>{if(V=='ipam'&&!IP.busy&&!document.querySelector('.win'))ipam()}
 async function syscheck(){const r=await api('syscheck');const ST={ok:['ok','✔ in Ordnung'],warn:['','! Hinweis'],bad:['bad','✖ Problem']};
  win('Systemprüfung',`<small>Prüft, ob der Webserver-Benutzer alles darf, was NetMon braucht. Probleme werden hier mit der Ursache und einer Lösung angezeigt.</small><table class="tb">${(r.rows||[]).map(x=>`<tr><td style="white-space:nowrap"><span class="chip ${ST[x.st][0]}">${ST[x.st][1]}</span></td><td><b>${esc(x.name)}</b><br>${esc(x.detail)}${x.hint&&x.st!='ok'?`<br><small class="muted">Lösung: ${esc(x.hint)}</small>`:''}</td></tr>`).join('')}</table>`,
   [['Schließen',w=>w.remove()],['Erneut prüfen',w=>{w.remove();syscheck()}]])}
+// ================= Anwendung: Name & Logo, Geräte-Bilder =================
+const BLOGO='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2.4"/><circle cx="5" cy="18" r="2.4"/><circle cx="19" cy="18" r="2.4"/><path d="M12 7.4 6.2 16M12 7.4 17.8 16M7.4 18h9.2"/></svg>';
+function applyBrand(){const st=S.settings||{},n=st.app_name||'NetMon',lg=st.logo||null,br=$('#brand');if(!br)return;const key=n+'|'+(lg||'');if(br.dataset.k===key)return;br.dataset.k=key;
+ br.innerHTML=(lg?`<img class="blogo" src="${esc(lg)}" alt="">`:BLOGO)+`<span id="bname">${esc(n)}</span>`;document.title=n;
+ let ic=document.querySelector('link[rel=icon]');if(lg){if(!ic){ic=document.createElement('link');ic.rel='icon';document.head.appendChild(ic)}ic.href=lg}else if(ic)ic.remove()}
+const IMGACC='.png,.jpg,.jpeg,.gif,.webp,.svg,image/*';
+async function upload(fd){try{return await (await fetch('asset.php',{method:'POST',body:fd,headers:{'X-Requested-With':'netmon'}})).json()}catch(e){return{err:'Upload fehlgeschlagen (Anmeldung abgelaufen oder Serverfehler)'}}}
+function brandDlg(){const st=S.settings||{};
+ const w=win('Anwendung: Name und Logo',`<label>Name der Anwendung<input id="bn" maxlength="40" value="${esc(st.app_name||'NetMon')}"></label><small>Erscheint oben links, im Browser-Tab, auf der Anmeldeseite und in Alarm-Nachrichten.</small>
+  <b>Logo</b><div class="blogo-prev" id="blp">${st.logo?`<img src="${esc(st.logo)}" alt="">`:'<span class="muted">Kein eigenes Logo – es wird das Standard-Symbol verwendet.</span>'}</div>
+  <label>Neues Logo<input id="blf" type="file" accept="${IMGACC}"></label>
+  <small>PNG, JPEG, GIF, WebP oder SVG, höchstens 1 MB. Am besten quer oder quadratisch mit transparentem Hintergrund (Anzeige etwa 28 px hoch).</small>
+  ${st.logo?'<div><button type="button" id="bld" class="danger">Logo entfernen</button></div>':''}<div id="bmsg" style="min-height:1.3em"></div>`,
+  [['Abbrechen',w=>w.remove()],['Speichern',async w=>{const name=w.querySelector('#bn').value.trim(),f=w.querySelector('#blf').files[0],me=w.querySelector('#bmsg');
+   if(!name){me.innerHTML='<span class="chip bad">Bitte einen Namen eintragen</span>';return}
+   let r;if(f){const fd=new FormData();fd.append('a','logo');fd.append('name',name);fd.append('file',f);r=await upload(fd)}else r=await api('brand_save',{name});
+   if(r.err){me.innerHTML=`<span class="chip bad">${esc(r.err)}</span>`;return}await load();w.remove()}]]);
+ w.querySelector('#blf').onchange=e=>{const f=e.target.files[0];if(f)w.querySelector('#blp').innerHTML=`<img src="${URL.createObjectURL(f)}" alt="">`};
+ const bd=w.querySelector('#bld');if(bd)bd.onclick=async()=>{await api('logo_del');await load();w.remove();brandDlg()}}
+const devIcon=d=>{const v=S.imgs&&S.imgs[d.image_id];return d.image_id&&v?`<img class="dimg" src="asset.php?i=${d.image_id}&v=${v}" alt="">`:(ICONS[d.type]||ICONS.generic)};
+function imgChanged(){document.querySelectorAll('.imgpick').forEach(p=>p._refresh&&p._refresh());load()}
+async function imagesMgr(){const r=await api('images'),I=r.images||[];
+ const w=win('Geräte-Bilder',`<small>Eigene Bilder für Geräte auf der Karte (z. B. Foto oder Herstellersymbol). Beim Anlegen und Bearbeiten eines Geräts wählst du sie unter „Symbol / Bild“ aus. PNG, JPEG, GIF, WebP oder SVG, je höchstens 1 MB, am besten quadratisch mit transparentem Hintergrund (Anzeige 36 × 36 Pixel).</small>
+  ${I.length?`<div class="igrid">${I.map(i=>`<div class="ig"><div class="th"><img src="asset.php?i=${i.id}&v=${i.ver}" alt=""></div><input data-n="${i.id}" maxlength="60" value="${esc(i.name)}" aria-label="Name"><small>${i.used?i.used+' Gerät'+(i.used==1?'':'e'):'nicht verwendet'} · ${esc(i.ext.toUpperCase())}${i.w?` · ${i.w}×${i.h}`:''}</small><button type="button" class="danger" data-d="${i.id}">Löschen</button></div>`).join('')}</div>`:'<p class="muted">Noch keine Bilder hochgeladen.</p>'}
+  <b>Bilder hinzufügen</b><input id="imf" type="file" multiple accept="${IMGACC}"><small>Mehrere Dateien gleichzeitig möglich. Der Dateiname wird zum Namen des Bildes und lässt sich danach ändern.</small><div id="imm" style="min-height:1.3em"></div>`,
+  [['Schließen',w=>w.remove()],['Hochladen',async w=>{const fs=[...w.querySelector('#imf').files],me=w.querySelector('#imm');if(!fs.length){me.innerHTML='<span class="chip bad">Bitte Dateien wählen</span>';return}
+   me.textContent='Lade hoch …';const fd=new FormData();fd.append('a','img');fs.forEach(f=>fd.append('files[]',f));const r=await upload(fd);
+   if(r.err){me.innerHTML=`<span class="chip bad">${esc(r.err)}</span>`;return}
+   if((r.errors||[]).length)alert('Nicht alle Dateien wurden übernommen:\n'+r.errors.join('\n'));reopen('Geräte-Bilder',imagesMgr);imgChanged()}]]);
+ w.querySelectorAll('[data-n]').forEach(i=>i.onchange=async()=>{const a=await api('img_save',{id:+i.dataset.n,name:i.value});if(a.err){alert(a.err);reopen('Geräte-Bilder',imagesMgr)}else imgChanged()});
+ w.querySelectorAll('[data-d]').forEach(b=>b.onclick=async()=>{const im=I.find(x=>x.id==b.dataset.d);if(!confirm('Bild „'+im.name+'“ löschen?'+(im.used?'\n'+im.used+' Gerät(e) erhalten wieder das Standard-Symbol.':'')))return;await api('img_del',{id:im.id});reopen('Geräte-Bilder',imagesMgr);imgChanged()})}
 load();setInterval(load,5000);
 </script></body></html>

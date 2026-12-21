@@ -59,6 +59,18 @@ function db(){
     $p->exec("CREATE TABLE IF NOT EXISTS ips(id INTEGER PRIMARY KEY,subnet_id INT,ip TEXT,ipn INT,hostname TEXT DEFAULT '',mac TEXT DEFAULT '',status TEXT DEFAULT 'used',descr TEXT DEFAULT '',seen INT DEFAULT 0,upd INT,upd_by TEXT DEFAULT '',UNIQUE(subnet_id,ipn))");
     $p->exec("PRAGMA user_version=10");
   }
+  if((int)$p->query("PRAGMA user_version")->fetchColumn()<11){ // v11: Verbindungen mit Interface-Zuordnung und WLAN-Signal
+    foreach(["kind TEXT DEFAULT 'cable'","a_if TEXT DEFAULT ''","b_if TEXT DEFAULT ''","sig_oid TEXT DEFAULT ''","sig_side TEXT DEFAULT 'auto'"] as $c){ try{ $p->exec("ALTER TABLE links ADD COLUMN $c"); }catch(PDOException $e){} }
+    try{ $p->exec("ALTER TABLE interfaces ADD COLUMN itype INT DEFAULT 0"); }catch(PDOException $e){}
+    $p->exec("CREATE TABLE IF NOT EXISTS linkdata(link_id INTEGER PRIMARY KEY,sig REAL,noise REAL,ccq REAL,clients INT DEFAULT 0,src TEXT DEFAULT '',side TEXT DEFAULT '',ts INT)");
+    $p->exec("PRAGMA user_version=11");
+  }
+  if((int)$p->query("PRAGMA user_version")->fetchColumn()<12){ // v12: Geräte-Bilder, Subnetz-Verwendung
+    try{ $p->exec("ALTER TABLE devices ADD COLUMN image_id INT DEFAULT 0"); }catch(PDOException $e){}
+    try{ $p->exec("ALTER TABLE subnets ADD COLUMN purpose TEXT DEFAULT ''"); }catch(PDOException $e){}
+    $p->exec("CREATE TABLE IF NOT EXISTS images(id INTEGER PRIMARY KEY,name TEXT,ext TEXT,w INT DEFAULT 0,h INT DEFAULT 0,size INT DEFAULT 0,ver INT,created INT,by TEXT DEFAULT '')");
+    $p->exec("PRAGMA user_version=12");
+  }
   if(!$p->query("SELECT COUNT(*) FROM maps")->fetchColumn()) $p->exec("INSERT INTO maps(id,name,parent_id,x,y) VALUES(1,'Hauptkarte',0,0,0)");
   return $p;
 }
@@ -192,6 +204,86 @@ function run_check($d,$mode=null){
     default: return ping_check($d['ip'],1);
   }
 }
+// ---- Verbindungen: Interface-Bandbreite und WLAN-Signalstärke ----
+function if_type_num($v){ $v=(string)$v; return preg_match('/\((\d+)\)/',$v,$m)?(int)$m[1]:(int)$v; } // "ieee80211(71)" oder "71"
+function snmp_walk_multi($d,$oid){ // Tabellen mit zusammengesetztem Index: letzte OID-Stelle => Liste aller Werte
+  if(!function_exists('snmp2_real_walk')) return [];
+  snmp_set_valueretrieval(SNMP_VALUE_PLAIN);
+  $f=$d['snmp_ver']==='1'?'snmprealwalk':'snmp2_real_walk';
+  $r=@$f($d['ip'],$d['community'],$oid,1500000,1); if(!$r) return [];
+  $o=[]; foreach($r as $k=>$v) $o[(int)substr(strrchr($k,'.'),1)][]=trim($v,"\" "); return $o;
+}
+function wifi_signal($d,$idx){ // Signalstärke der WLAN-Schnittstelle $idx (ifIndex) in dBm, sonst null
+  $num=fn($x)=>is_numeric($x=trim((string)$x))?(float)$x:null; $r=null;
+  // MikroTik RouterOS: Client-Modus (Signal zum Access Point)
+  $st=$num(snmp_get($d,"1.3.6.1.4.1.14988.1.1.1.1.1.4.$idx"));
+  if($st!==null&&$st!=0) return ['sig'=>$st,'noise'=>$num(snmp_get($d,"1.3.6.1.4.1.14988.1.1.1.1.1.9.$idx")),'ccq'=>$num(snmp_get($d,"1.3.6.1.4.1.14988.1.1.1.1.1.10.$idx")),'clients'=>1,'src'=>'MikroTik (Client)'];
+  // MikroTik RouterOS: Access-Point-Modus (Registrierungstabelle: Mittelwert der verbundenen Clients)
+  $rt=array_filter(array_map($num,snmp_walk_multi($d,'1.3.6.1.4.1.14988.1.1.1.2.1.3')[$idx]??[]),fn($v)=>$v!==null&&$v!=0);
+  if($rt) return ['sig'=>array_sum($rt)/count($rt),'noise'=>$num(snmp_get($d,"1.3.6.1.4.1.14988.1.1.1.3.1.9.$idx")),'ccq'=>$num(snmp_get($d,"1.3.6.1.4.1.14988.1.1.1.3.1.10.$idx")),'clients'=>count($rt),'src'=>count($rt)>1?'MikroTik (AP, Ø '.count($rt).' Clients)':'MikroTik (AP)'];
+  // Ubiquiti airOS: ubntWlStatTable (Station/PtP), sonst Stationstabelle (AP)
+  $u=snmp_walk($d,'1.3.6.1.4.1.41112.1.4.5.1.5'); $uv=$num($u[$idx]??($u?reset($u):null));
+  if($uv!==null&&$uv!=0){ $nz=snmp_walk($d,'1.3.6.1.4.1.41112.1.4.5.1.8'); $cq=snmp_walk($d,'1.3.6.1.4.1.41112.1.4.5.1.7');
+    return ['sig'=>$uv,'noise'=>$num($nz[$idx]??($nz?reset($nz):null)),'ccq'=>$num($cq[$idx]??($cq?reset($cq):null)),'clients'=>1,'src'=>'Ubiquiti']; }
+  $sv=[]; foreach(snmp_walk_multi($d,'1.3.6.1.4.1.41112.1.4.7.1.3') as $vals) foreach($vals as $v){ $n=$num($v); if($n!==null&&$n!=0) $sv[]=$n; }
+  if($sv) return ['sig'=>array_sum($sv)/count($sv),'noise'=>null,'ccq'=>null,'clients'=>count($sv),'src'=>'Ubiquiti (AP'.(count($sv)>1?', Ø '.count($sv).' Clients':'').')'];
+  return $r;
+}
+function poll_wifi($d){ // Signalstärke für alle WLAN-Verbindungen, die an diesem Gerät ein Interface gewählt haben
+  $ls=q("SELECT * FROM links WHERE kind='wifi' AND ((a=? AND a_if<>'') OR (b=? AND b_if<>''))",[$d['id'],$d['id']])->fetchAll(PDO::FETCH_ASSOC);
+  foreach($ls as $l) foreach(['a','b'] as $side){
+    if((int)$l[$side]!==(int)$d['id']||$l[$side.'_if']==='') continue;
+    if(($l['sig_side']??'auto')!=='auto'&&$l['sig_side']!==$side) continue;
+    $ex=q("SELECT side,ts FROM linkdata WHERE link_id=?",[$l['id']])->fetch(PDO::FETCH_ASSOC);
+    if($ex&&$ex['side']!==$side&&time()-(int)$ex['ts']<240) continue; // die Seite, die Daten liefert, behält sie
+    $idx=q("SELECT idx FROM interfaces WHERE device_id=? AND name=?",[$d['id'],$l[$side.'_if']])->fetchColumn(); if($idx===false) continue;
+    $w=null;
+    if(($l['sig_oid']??'')!==''){ $v=snmp_get($d,$l['sig_oid']); if($v!==null&&is_numeric($v)) $w=['sig'=>(float)$v,'noise'=>null,'ccq'=>null,'clients'=>1,'src'=>'eigene OID']; }
+    if(!$w) $w=wifi_signal($d,(int)$idx);
+    if($w) q("REPLACE INTO linkdata(link_id,sig,noise,ccq,clients,src,side,ts) VALUES(?,?,?,?,?,?,?,?)",[$l['id'],$w['sig'],$w['noise'],$w['ccq'],$w['clients'],$w['src'],$side,time()]);
+  }
+}
+function links_enrich($links){ // Verbindungen für die Karte: Interface-Auslastung und Signal anhängen
+  if(!$links) return [];
+  $ifm=[]; foreach(q("SELECT device_id,name,in_bps,out_bps,speed,ts FROM interfaces")->fetchAll(PDO::FETCH_ASSOC) as $r) $ifm[$r['device_id']][$r['name']]=$r;
+  $ld=[]; foreach(q("SELECT * FROM linkdata")->fetchAll(PDO::FETCH_ASSOC) as $r) $ld[(int)$r['link_id']]=$r;
+  $now=time(); $o=[];
+  foreach($links as $l){
+    $x=['id'=>(int)$l['id'],'a'=>(int)$l['a'],'b'=>(int)$l['b'],'kind'=>($l['kind']??'cable')==='wifi'?'wifi':'cable','a_if'=>(string)($l['a_if']??''),'b_if'=>(string)($l['b_if']??''),'sig_oid'=>(string)($l['sig_oid']??''),'sig_side'=>(string)($l['sig_side']??'auto')];
+    foreach(['a','b'] as $s){ $n=$x[$s.'_if']; $r=$n!==''?($ifm[$x[$s]][$n]??null):null;
+      $x['if'.$s]=$r?['name'=>$n,'in'=>(float)$r['in_bps'],'out'=>(float)$r['out_bps'],'speed'=>(float)$r['speed'],'age'=>(int)($now-(float)$r['ts'])]:null; }
+    $w=$ld[$x['id']]??null;
+    $x['sig']=($x['kind']==='wifi'&&$w&&$now-(int)$w['ts']<900)?['v'=>(float)$w['sig'],'noise'=>$w['noise']!==null?(float)$w['noise']:null,'ccq'=>$w['ccq']!==null?(float)$w['ccq']:null,'clients'=>(int)$w['clients'],'src'=>$w['src'],'age'=>$now-(int)$w['ts']]:null;
+    $o[]=$x;
+  }
+  return $o;
+}
+// ---- Anwendungsname, Logo und Geräte-Bilder ----
+const IMG_TYPES=['png'=>'image/png','jpg'=>'image/jpeg','gif'=>'image/gif','webp'=>'image/webp','svg'=>'image/svg+xml'];
+function brand(){ $n=trim((string)setting('app_name')); $e=(string)setting('logo_ext');
+  return ['name'=>$n!==''?$n:'NetMon','logo'=>($e!==''&&isset(IMG_TYPES[$e]))?'asset.php?k=logo&v='.(int)setting('logo_ver'):null]; }
+function svg_check($d){ // SVG ist nur als Bild (img) ungefährlich; trotzdem alles ablehnen, was Skripte oder externe Inhalte laden könnte
+  if(!preg_match('/<svg[\s>]/i',substr($d,0,4096))) return 'Keine gültige SVG-Datei';
+  if(preg_match('/<\s*(?:script|foreignObject|iframe|object|embed|link|meta)\b|<\s*(?:animate|set)\b[^>]*href|\bon[a-z]+\s*=|javascript\s*:|vbscript\s*:|data\s*:\s*text|<!ENTITY|<!DOCTYPE[^>]*\[|@import/i',$d)) return 'Die SVG-Datei enthält Skripte oder aktive Inhalte und wird aus Sicherheitsgründen abgelehnt';
+  if(preg_match('/(?:xlink:)?href\s*=\s*["\']\s*(?!#|data:image\/(?:png|jpe?g|gif|webp);base64,)/i',$d)||preg_match('/url\(\s*["\']?\s*(?!#|data:image\/)/i',$d)) return 'Die SVG-Datei verweist auf externe Inhalte (href/url) und wird abgelehnt. Bilder müssen eingebettet sein';
+  return ['svg',0,0];
+}
+function img_check($tmp,$size,$max=1048576){ // => [ext,breite,höhe] oder Fehlermeldung (String)
+  if($size>$max) return 'Die Datei ist größer als '.round($max/1048576,1).' MB';
+  $head=(string)@file_get_contents($tmp,false,null,0,4096);
+  if(preg_match('/<svg[\s>]/i',$head)){ $d=(string)@file_get_contents($tmp,false,null,0,$max+1); return svg_check($d); }
+  $i=@getimagesize($tmp); $ext=[IMAGETYPE_PNG=>'png',IMAGETYPE_JPEG=>'jpg',IMAGETYPE_GIF=>'gif',IMAGETYPE_WEBP=>'webp'][$i[2]??0]??null;
+  if(!$i||!$ext) return 'Nur PNG, JPEG, GIF, WebP oder SVG sind erlaubt';
+  [$w,$h]=$i; if($w<1||$h<1||$w>4000||$h>4000) return 'Bild zu groß (maximal 4000 × 4000 Pixel)';
+  return [$ext,$w,$h];
+}
+function img_files($field){ // normalisiert $_FILES für einzelne und mehrere Dateien
+  $f=$_FILES[$field]??null; if(!$f) return []; $o=[];
+  if(is_array($f['name'])){ foreach($f['name'] as $i=>$n) $o[]=['name'=>$n,'tmp_name'=>$f['tmp_name'][$i],'error'=>$f['error'][$i],'size'=>$f['size'][$i]]; }
+  else $o[]=$f;
+  return $o;
+}
+function upload_err($e){ return $e===UPLOAD_ERR_INI_SIZE||$e===UPLOAD_ERR_FORM_SIZE?'Datei größer als das PHP-Limit (upload_max_filesize = '.ini_get('upload_max_filesize').', post_max_size = '.ini_get('post_max_size').')':($e===UPLOAD_ERR_NO_FILE?'Keine Datei gewählt':"Upload fehlgeschlagen (Fehlercode $e)"); }
 function poll_device($d){
   $mode=$d['chk']?:'auto'; $strict=$mode!=='auto'; // auto = Ping, SNMP kann ein Gerät zusätzlich als online einstufen
   [$ms,$det]=run_check($d,$mode); $now=time(); $up=$ms!==null;
@@ -209,6 +301,7 @@ function poll_device($d){
       if(!$in){ $hc=false; $in=snmp_walk($d,'1.3.6.1.2.1.2.2.1.10'); $out=snmp_walk($d,'1.3.6.1.2.1.2.2.1.16'); }
       poll_sensors($d);
       $hs=snmp_walk($d,'1.3.6.1.2.1.31.1.1.1.15'); $sp=snmp_walk($d,'1.3.6.1.2.1.2.2.1.5'); // Leitungsgeschwindigkeit
+      $ty=snmp_walk($d,'1.3.6.1.2.1.2.2.1.3'); // ifType (71 = WLAN)
       $ov=q("SELECT ifname,mbit FROM ifover WHERE device_id=?",[$d['id']])->fetchAll(PDO::FETCH_KEY_PAIR);
       $mets=q("SELECT DISTINCT metric FROM thresholds WHERE enabled=1 AND kind='if' AND (device_id=? OR device_id=0)",[$d['id']])->fetchAll(PDO::FETCH_COLUMN);
       $dr=q("SELECT * FROM thresholds WHERE enabled=1 AND kind='ifdown' AND (device_id=? OR device_id=0) ORDER BY device_id DESC,(metric='skip') DESC",[$d['id']])->fetchAll(PDO::FETCH_ASSOC);
@@ -224,11 +317,12 @@ function poll_device($d){
           $ib=$di*8/$dt; $ob=$do*8/$dt;
         }
         $det=(float)($hs[$i]??0)>0?(float)$hs[$i]*1e6:(float)($sp[$i]??0); $eff=isset($ov[$nm])?$ov[$nm]*1e6:$det;
-        q("REPLACE INTO interfaces(device_id,idx,name,in_oct,out_oct,in_bps,out_bps,ts,speed) VALUES(?,?,?,?,?,?,?,?,?)",[$d['id'],$i,$nm,$in[$i],$out[$i]??0,$ib,$ob,$t,$det]);
+        q("REPLACE INTO interfaces(device_id,idx,name,in_oct,out_oct,in_bps,out_bps,ts,speed,itype) VALUES(?,?,?,?,?,?,?,?,?,?)",[$d['id'],$i,$nm,$in[$i],$out[$i]??0,$ib,$ob,$t,$det,if_type_num($ty[$i]??0)]);
         if($p&&$mets) foreach($mets as $mt){ $val=if_metric($mt,$ib,$ob,$eff); $lb=if_label($mt);
           if($val!==null) check_thresholds($d['id'],"if:$i:$mt",$nm.': '.$lb[0],$val,$lb[1],time(),'if',$mt); }
         if($dr&&isset($op[$i])) check_if_status($d,$i,$nm,if_int($op[$i]),isset($ad[$i])?if_int($ad[$i]):1,time(),$dr);
       }
+      poll_wifi($d);
     }
   }
   $s=q("SELECT COALESCE(SUM(in_bps),0),COALESCE(SUM(out_bps),0) FROM interfaces WHERE device_id=?",[$d['id']])->fetch(PDO::FETCH_NUM);

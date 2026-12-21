@@ -82,7 +82,7 @@ Eigene Ansicht **IP-Verwaltung** in der Kopfleiste. Die Daten gehören einer **G
 Verschiedene Gruppen sind strikt getrennt und dürfen dieselben Netze verwenden (z. B. 192.168.1.0/24 bei zwei Kunden).
 
 - **Rechte:** Betrachter lesen nur, Operatoren und Administratoren bearbeiten. Administratoren sehen alle Gruppen, alle anderen nur die eigenen. Änderungen anderer Mitglieder erscheinen automatisch (Aktualisierung alle 15 s); jeder Eintrag zeigt, wer ihn zuletzt geändert hat. Alle Änderungen stehen im Audit-Log.
-- **Subnetze:** Name, Netz (IPv4, /16 bis /32), VLAN, Gateway, Beschreibung. Subnetze einer Gruppe dürfen sich nicht überschneiden. Die Übersicht zeigt die Auslastung.
+- **Subnetze:** Name, **Verwendung** (z. B. Server, Gäste-WLAN, VoIP; mit Vorschlägen), Netz (IPv4, /16 bis /32), VLAN, Gateway, Beschreibung. Neue Subnetze legst du mit **+ Subnetz** oder der Karte **＋ Neues Subnetz** unter der Liste an. Name und Verwendung stehen in der Liste und im Kopf des Subnetzes. Gibt es noch keine Gruppe, legst du sie direkt in der IP-Verwaltung an. Subnetze einer Gruppe dürfen sich nicht überschneiden. Die Übersicht zeigt die Auslastung.
 - **Raster:** jede Adresse als Kästchen (bis /22): belegt, reserviert, DHCP-Pool, Gerät von der Karte, Gateway, Netz/Broadcast, frei. Klick auf ein Kästchen öffnet den Eintrag. Größere Subnetze (/16–/21) werden als Liste angezeigt. Der Filter findet IP, Hostname, MAC, Beschreibung.
 - **Adressen:** IP, Hostname, MAC (Formate `aa:bb:..`, `aa-bb-..`, `aabb.ccdd.eeff`), Status (Belegt / Reserviert / DHCP-Pool), Beschreibung. Doppelte MAC-Adressen im Subnetz werden gemeldet. **Ping** prüft eine Adresse.
 - **Geräte von der Karte** werden anhand ihrer IP automatisch als belegt erkannt. Namen siehst du nur für Geräte auf Karten, auf die du Zugriff hast.
@@ -109,6 +109,36 @@ echo "net.ipv4.ping_group_range = 0 2147483647" | sudo tee /etc/sysctl.d/99-netm
 ```
 
 In unprivilegierten Containern (LXC/Docker) muss ggf. der Container-Host `CAP_NET_RAW` erlauben. Solange ICMP nicht möglich ist, nutzt NetMon automatisch eine **TCP-Ersatzprüfung** (Ports 443, 80, 22, 3389, 445, 8291, 53) und zeigt den Grund im Hover-Fenster („Ping nicht möglich: …“). Die Ausgabe von `ping` wird sprachunabhängig ausgewertet, auch bei deutscher Systemsprache.
+
+## Verbindungen mit Bandbreite und WLAN-Signal
+
+Eine Verbindung legst du per Rechtsklick auf ein Gerät → **Verbinden mit …** und Klick auf das Zielgerät an. Danach öffnet sich der Dialog **Neue Verbindung**:
+
+- **Art:** Kabel (Ethernet/Glasfaser) oder WLAN (Funkstrecke, auf der Karte gepunktet gezeichnet).
+- **Interface:** Hat eines der beiden Geräte SNMP aktiviert (Community eingetragen), steht dessen Interface zur Auswahl. Bei WLAN-Verbindungen stehen WLAN-Schnittstellen (📶) oben und werden bei nur einer Schnittstelle automatisch vorgewählt. Gibt es noch keine Interface-Daten, holt **Jetzt abfragen** sie sofort. Die Zuordnung wird über den Interface-Namen gespeichert und bleibt auch bei geänderten Index-Nummern gültig.
+- **Beschriftung auf der Linie:** ein kleines Fenster mit Interface-Name und aktueller Bandbreite (↓ eingehend, ↑ ausgehend, jeweils aus Sicht des Geräts). Orange ab 75 %, rot ab 90 % Auslastung der Leitungsgeschwindigkeit. Der Mauszeiger-Tooltip zeigt beide Seiten und die Auslastung.
+- **WLAN-Signalstärke:** bei WLAN-Verbindungen zeigt die Beschriftung zusätzlich z. B. `📶 -62 dBm`. Grün bis -67 dBm, orange bis -75 dBm, darunter rot. Der Tooltip nennt außerdem Rauschen, SNR, CCQ und die Anzahl der Clients, soweit das Gerät sie liefert.
+- **Bearbeiten und Löschen:** Klick auf die Linie oder ihre Beschriftung (Betrachter sehen nur die Werte). **Verbindungen lösen** im Gerätemenü entfernt weiterhin alle Verbindungen eines Geräts.
+
+Woher das Signal kommt:
+
+| Gerät | Quelle |
+|---|---|
+| MikroTik, Client-Modus | `mtxrWlStatStrength` (Signal zum Access Point), dazu Rauschen und CCQ |
+| MikroTik, Access-Point-Modus | `mtxrWlRtabStrength` der Registrierungstabelle, bei mehreren Clients der Mittelwert |
+| Ubiquiti airOS | `ubntWlStatSignal` (Station/PtP), im AP-Modus die Stationstabelle (Mittelwert) |
+| anderes Gerät | **Eigene Signal-OID** im Dialog (Wert wird unverändert als dBm angezeigt) |
+
+Hinweise: Gelesen wird auf der Seite, an der das Interface gewählt ist. Haben beide Geräte SNMP, kannst du unter „Signal lesen von“ eine Seite festlegen. Die Beschriftung verschwindet, wenn die Verbindung unterbrochen ist (eines der Geräte offline). Liefert ein Gerät die Werte nicht über diese Standard-Tabellen (z. B. andere Hersteller oder abweichende Firmware), findest du die passende OID mit `snmpwalk` und trägst sie als eigene OID ein; bis dahin zeigt die Linie `📶 –`.
+
+## Benutzermenü, Anwendungsname, Logo und Geräte-Bilder
+
+**Einstellungen** erreichst du über das Benutzermenü: Klick auf deinen Namen oben rechts (neben dem Abmelden-Symbol). Administratoren sehen dort alle Einstellungen, Operatoren und Betrachter nur „Passwort ändern“.
+
+- **Anwendung (Name, Logo):** Name und Logo erscheinen oben links, im Browser-Tab (Logo als Favicon), auf der Anmeldeseite und in den Test-Alarmen. Logo: PNG, JPEG, GIF, WebP oder SVG, höchstens 1 MB, am besten quer oder quadratisch mit transparentem Hintergrund (Anzeige ca. 28 px hoch). Ohne Logo bleibt das Standard-Symbol.
+- **Geräte-Bilder:** eigene Bilder (z. B. Foto oder Herstellersymbol) hochladen (mehrere Dateien gleichzeitig möglich), umbenennen und löschen. Beim **Hinzufügen und Bearbeiten eines Geräts** wählst du unter „Symbol / Bild“ ein Bild oder das Standard-Symbol des Gerätetyps. Das Bild ersetzt das Symbol auf der Karte. Wird ein Bild gelöscht, erhalten die betroffenen Geräte wieder das Standard-Symbol. Format wie beim Logo, je Bild höchstens 1 MB und 4000 × 4000 Pixel, insgesamt bis zu 300 Bilder, Anzeige 36 × 36 Pixel.
+- **Sicherheit der Uploads:** Der Dateityp wird am Inhalt geprüft (nicht am Namen). SVG-Dateien mit Skripten, Ereignis-Attributen oder Verweisen auf externe Inhalte werden abgelehnt; Auslieferung mit `nosniff` und einer restriktiven Content-Security-Policy. Uploads sind nur für Administratoren möglich; Geräte-Bilder sieht nur, wer angemeldet ist, das Logo ist öffentlich (die Anmeldeseite zeigt es).
+- Gespeichert wird in `data/branding/` und `data/images/`. Beim Backup mit sichern.
 
 ## Installation
 
@@ -199,7 +229,7 @@ Traps erscheinen unter 🔔 Ereignisse; das betroffene Gerät wird 5 Minuten **o
 
 - Die Rechte werden **serverseitig** bei jeder Anfrage geprüft, das Ausblenden von Menüpunkten ist nur Komfort.
 - 👤 Benutzer (Admin): anlegen, Rolle ändern, Passwort zurücksetzen, löschen. Der letzte Administrator kann nicht gelöscht oder herabgestuft werden. Gelöschte Benutzer verlieren sofort den Zugriff.
-- Jeder Benutzer ändert sein eigenes Passwort über **Einstellungen → Passwort ändern** (für alle Rollen sichtbar) (mind. 6 Zeichen).
+- Jeder Benutzer ändert sein eigenes Passwort über das **Benutzermenü** (Klick auf deinen Namen oben rechts → Passwort ändern; für alle Rollen sichtbar) (mind. 6 Zeichen).
 - 📜 Audit (Admin): Anmeldungen (auch fehlgeschlagene), Skriptausführungen, Geräte-, Benutzer- und Einstellungsänderungen, 180 Tage gespeichert.
 - **Update von Version 1–3:** Das bisherige Admin-Passwort wird automatisch als Benutzer `admin` übernommen. Bei Neuinstallation: admin / admin (rot markierte Warnung, bis das Passwort geändert ist).
 
