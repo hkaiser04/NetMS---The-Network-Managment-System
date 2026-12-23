@@ -1,7 +1,7 @@
 <?php require __DIR__.'/../lib/core.php'; if(empty($_SESSION['ok'])){ header('Location: login.php'); exit; } $B=brand(); $h=fn($x)=>htmlspecialchars((string)$x,ENT_QUOTES,'UTF-8'); ?>
 <!doctype html><html lang="de"><head><meta charset="utf-8"><title><?=$h($B['name'])?></title><?php if($B['logo']){ ?><link rel="icon" href="<?=$h($B['logo'])?>"><?php } ?>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#0e7490">
+<meta name="theme-color" content="#0e7490"><link rel="manifest" href="manifest.php"><link rel="apple-touch-icon" href="icons/icon-192.png">
 <?php if(!$B['logo']){ ?><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230e7490' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='5' r='2.4'/%3E%3Ccircle cx='5' cy='18' r='2.4'/%3E%3Ccircle cx='19' cy='18' r='2.4'/%3E%3Cpath d='M12 7.4 6.2 16M12 7.4 17.8 16M7.4 18h9.2'/%3E%3C/svg%3E"><?php } ?>
 <script>(function(){var t=null;try{t=localStorage.getItem('netmon_theme')}catch(e){}if(!t&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)t='dark';document.documentElement.dataset.theme=t||'light'})()</script>
 <style>
@@ -199,6 +199,11 @@ svg#lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .ig input{width:100%}
 .blogo-prev{display:grid;place-items:center;min-height:70px;border:1px dashed var(--line);border-radius:10px;background:var(--surface2);padding:8px}.blogo-prev img{max-height:56px;max-width:100%;object-fit:contain}
 .sn.add{border-style:dashed;text-align:center;color:var(--muted)}.sn.add:hover{color:var(--ink);border-color:var(--accent)}
+
+/* Touch (Android-App, Tablet, Handy) */
+#map .n{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+@media (pointer:coarse){#bar button,#bar a.out,.win button,.win .row button{min-height:38px}.win input,.win select{min-height:38px}.imgpick .it{width:58px;height:58px}#menu div{padding:11px 16px}.ic2{height:34px}}
+@media (max-width:560px){#bar{gap:4px;padding:6px 8px}#bar button{padding:6px 9px}#me .un small{display:none}#me .meb{gap:6px}.brand span{max-width:34vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#crumb{order:20;flex:1 0 100%;margin:2px 0 0;overflow-x:auto;padding-bottom:2px}.ip-t{display:grid}.ip-act{width:100%}}
 </style>
 </head><body>
 <header id="bar"><div class="brand" id="brand"><?php if($B['logo']){ ?><img class="blogo" src="<?=$h($B['logo'])?>" alt=""><?php } else { ?><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2.4"/><circle cx="5" cy="18" r="2.4"/><circle cx="19" cy="18" r="2.4"/><path d="M12 7.4 6.2 16M12 7.4 17.8 16M7.4 18h9.2"/></svg><?php } ?><span id="bname"><?=$h($B['name'])?></span></div><div class="seg"><button id="vmap" class="on" onclick="view('map')"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 6.5v13L9 17l6 3 6-2.5v-13L15 7z"/><path d="M9 4v13M15 7v13"/></svg>Karte</button><button id="vdash" onclick="view('dash')"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Dashboard</button><button id="vipam" onclick="view('ipam')"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 17.5h7M17.5 14v7"/></svg>IP-Verwaltung</button></div><button onclick="mapMenu(event)" title="Karte wechseln"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>Karten<svg class="i only" style="margin-left:4px;width:14px;height:14px" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span id="crumb"></span><button id="valsb" onclick="valsMenu(event)" title="Welche Werte im Kartensymbol angezeigt werden"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>Werte</button><span class="sp"></span><button class="adm" onclick="editDev()"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Gerät hinzufügen</button><button onclick="events()"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 21h4"/></svg>Ereignisse</button><button class="adm" onclick="discover()"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>Netzwerksuche</button><span id="stat"></span><button id="themeb" class="ghost" onclick="toggleTheme()" aria-label="Zwischen hellem und dunklem Design wechseln" title="Hell / Dunkel"><svg class="i only ic-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><svg class="i only ic-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg></button><span id="me"></span><a class="out" href="logout.php" title="Abmelden" aria-label="Abmelden"><svg class="i only" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></a></header>
@@ -400,7 +405,7 @@ async function sensors(d){const r=await api('sensors',{id:d.id});
  w.querySelectorAll('[data-x]').forEach(a=>a.onclick=async e=>{e.preventDefault();await api('csensor_delete',{id:a.dataset.x});w.remove();sensors(d)})}
 function settingsMenu(ev){ev.stopPropagation();const m=$('#menu'),R={viewer:'Betrachter',operator:'Operator',admin:'Administrator'},
  it=[['Anwendung (Name, Logo) …',()=>brandDlg()],['Geräte-Bilder …',()=>imagesMgr()],['Allgemein (Menü, Skripte, Intervall) …',()=>settings()],['Karten verwalten …',()=>mapsMgr()],['Schwellwerte (Sensoren, Interfaces, Ausfall) …',()=>thresholds()],['Alarme (E-Mail, Telegram, WhatsApp) …',()=>alarms()],['Alarm-Empfänger (pro Karte) …',()=>recipients()],['Leitungsgeschwindigkeit …',()=>ifspeeds()],['Gruppen (Karten, Mitglieder) …',()=>groupsMgr()],['Benutzer …',()=>users()],['Audit-Log …',()=>audit()],['Systemprüfung (Ping, SNMP, SSH, Poller) …',()=>syscheck()]],
- pw=['Passwort ändern …',()=>passwd()],items=L>=2?[...it,'-',pw]:[pw];
+ pw=['Passwort ändern …',()=>passwd()],app=window.NetMonApp?['-',['App: Server wechseln …',()=>NetMonApp.changeServer()],['App: Seite neu laden',()=>NetMonApp.reload()],['App: Zertifikat-Vertrauen zurücksetzen …',()=>NetMonApp.clearTrust()]]:[],items=[...(L>=2?[...it,'-']:[]),pw,...app];
  m.innerHTML=`<div class="hd">${esc(S.me.name)} · ${R[S.me.role]||''}</div>`+items.map((x,i)=>x==='-'?'<hr>':`<div data-i="${i}">${x[0]}</div>`).join('');const b=ev.currentTarget.getBoundingClientRect();
  m.style.display='block';m.style.left=Math.max(4,Math.min(b.right-m.offsetWidth,innerWidth-m.offsetWidth-8))+'px';m.style.top=(b.bottom+4)+'px';
  m.querySelectorAll('[data-i]').forEach(e=>e.onclick=()=>{m.style.display='none';items[e.dataset.i][1]()})}
@@ -731,8 +736,7 @@ function importDlg(){const s=IP.sub.subnet;
    msg('Import',`${a.added} neu, ${a.updated} aktualisiert, ${a.skipped} übersprungen.`+((a.errors||[]).length?'\n'+a.errors.map(x=>esc(x)).join('<br>'):''))}]]).querySelector('#csvf').onchange=e=>{const f=e.target.files[0];if(f)f.text().then(t=>$('#csv').value=t)}}
 function ipExport(){const s=IP.sub.subnet,q=v=>String(v??'').replace(/[;\r\n]+/g,' ');
  const rows=[['ip','hostname','mac','status','beschreibung'],...IP.sub.ips.map(e=>[e.ip,e.hostname,e.mac,e.status,e.descr])];
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(q).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
- a.download=(s.name.replace(/[^\w.-]+/g,'_')||'subnetz')+'_'+s.cidr.replace('/','-')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+ saveFile(new Blob(['\ufeff'+rows.map(r=>r.map(q).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}),(s.name.replace(/[^\w.-]+/g,'_')||'subnetz')+'_'+s.cidr.replace('/','-')+'.csv')}
 async function ipAction(a,btn){const d=IP.sub,s=d.subnet;
  if(a=='new')ipDlg(null,'');
  else if(a=='next'){const r=await api('ip_next',{id:s.id});if(r.err)return alert(r.err);ipDlg(null,r.ip)}
@@ -776,5 +780,19 @@ async function imagesMgr(){const r=await api('images'),I=r.images||[];
    if((r.errors||[]).length)alert('Nicht alle Dateien wurden übernommen:\n'+r.errors.join('\n'));reopen('Geräte-Bilder',imagesMgr);imgChanged()}]]);
  w.querySelectorAll('[data-n]').forEach(i=>i.onchange=async()=>{const a=await api('img_save',{id:+i.dataset.n,name:i.value});if(a.err){alert(a.err);reopen('Geräte-Bilder',imagesMgr)}else imgChanged()});
  w.querySelectorAll('[data-d]').forEach(b=>b.onclick=async()=>{const im=I.find(x=>x.id==b.dataset.d);if(!confirm('Bild „'+im.name+'“ löschen?'+(im.used?'\n'+im.used+' Gerät(e) erhalten wieder das Standard-Symbol.':'')))return;await api('img_del',{id:im.id});reopen('Geräte-Bilder',imagesMgr);imgChanged()})}
+
+// ================= App/Touch: Dateien speichern, Finger-Bedienung, Web-App =================
+function saveFile(blob,name){ // in der Android-App über die Brücke speichern, sonst normaler Download
+  if(window.NetMonApp&&NetMonApp.saveFile){const r=new FileReader();r.onload=()=>NetMonApp.saveFile(name,blob.type||'application/octet-stream',String(r.result).split(',')[1]||'');r.readAsDataURL(blob);return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+(function(){ // Geräte und Karten mit dem Finger verschieben: Touch-Ereignisse in Maus-Ereignisse übersetzen (Tippen und langes Drücken funktionieren ohnehin)
+ let st=null;const me=(type,x,y)=>new MouseEvent(type,{bubbles:true,cancelable:true,view:window,clientX:x,clientY:y,screenX:x,screenY:y,button:0,buttons:type=='mouseup'?0:1});
+ addEventListener('touchstart',e=>{if(e.touches.length!==1||e.target.closest('.win,#menu')){st=null;return}const n=e.target.closest('#map .n');if(!n||L<1){st=null;return}const t=e.touches[0];st={n,x:t.clientX,y:t.clientY,id:t.identifier,on:false}},{passive:true});
+ addEventListener('touchmove',e=>{if(!st)return;const t=[...e.touches].find(q=>q.identifier==st.id);if(!t)return;
+  if(!st.on){if(Math.hypot(t.clientX-st.x,t.clientY-st.y)<8)return;st.on=true;st.n.dispatchEvent(me('mousedown',st.x,st.y))}
+  e.preventDefault();document.dispatchEvent(me('mousemove',t.clientX,t.clientY))},{passive:false});
+ const end=e=>{if(!st)return;if(st.on){if(e.cancelable)e.preventDefault();document.dispatchEvent(me('mouseup',0,0))}st=null};
+ addEventListener('touchend',end,{passive:false});addEventListener('touchcancel',end)})();
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 load();setInterval(load,5000);
 </script></body></html>

@@ -301,7 +301,7 @@ case 'user_save':
       if(!$old){ $out=['err'=>'Benutzer nicht gefunden']; break; }
       if($old['role']==='admin'&&$r!=='admin'&&$adm<2){ $out=['err'=>'Der letzte Administrator kann nicht herabgestuft werden']; break; }
       q("UPDATE users SET username=?,role=? WHERE id=?",[$n,$r,$id]);
-      if($p!=='') q("UPDATE users SET hash=? WHERE id=?",[password_hash($p,PASSWORD_DEFAULT),$id]);
+      if($p!==''){ q("UPDATE users SET hash=? WHERE id=?",[password_hash($p,PASSWORD_DEFAULT),$id]); remember_revoke($id); }
       audit("Benutzer geändert: $n ($r)".($p!==''?', Passwort neu gesetzt':''));
     } else { q("INSERT INTO users(username,hash,role) VALUES(?,?,?)",[$n,password_hash($p,PASSWORD_DEFAULT),$r]); audit("Benutzer angelegt: $n ($r)"); }
   }catch(PDOException $e){ $out=['err'=>'Benutzername existiert bereits']; }
@@ -311,11 +311,11 @@ case 'user_delete':
   if(!$u) break;
   if($id==$me['id']){ $out=['err'=>'Das eigene Konto kann nicht gelöscht werden']; break; }
   if($u['role']==='admin'&&q("SELECT COUNT(*) FROM users WHERE role='admin'")->fetchColumn()<2){ $out=['err'=>'Der letzte Administrator kann nicht gelöscht werden']; break; }
-  q("DELETE FROM users WHERE id=?",[$id]); q("DELETE FROM user_maps WHERE user_id=?",[$id]); q("DELETE FROM user_groups WHERE user_id=?",[$id]); audit('Benutzer gelöscht: '.$u['username']); break;
+  q("DELETE FROM users WHERE id=?",[$id]); q("DELETE FROM user_maps WHERE user_id=?",[$id]); q("DELETE FROM user_groups WHERE user_id=?",[$id]); remember_revoke($id); audit('Benutzer gelöscht: '.$u['username']); break;
 case 'passwd':
   if(!password_verify((string)($in['old']??''),$me['hash'])){ usleep(500000); $out=['err'=>'Altes Passwort falsch']; break; }
   if(strlen((string)($in['new']??''))<6){ $out=['err'=>'Passwort: mindestens 6 Zeichen']; break; }
-  q("UPDATE users SET hash=? WHERE id=?",[password_hash($in['new'],PASSWORD_DEFAULT),$me['id']]); audit('Eigenes Passwort geändert'); break;
+  q("UPDATE users SET hash=? WHERE id=?",[password_hash($in['new'],PASSWORD_DEFAULT),$me['id']]); remember_revoke($me['id']); audit('Eigenes Passwort geändert'); break;
 case 'audit': $out['rows']=q("SELECT ts,user,msg FROM audit ORDER BY id DESC LIMIT 200")->fetchAll(PDO::FETCH_ASSOC); break;
 case 'alert_get': $out['cfg']=alert_cfg(); break;
 case 'alert_save': $cf=$in['cfg']??[]; if(!empty($cf['tz'])&&!in_array($cf['tz'],timezone_identifiers_list())) $cf['tz']='Europe/Vienna'; setting('alerts',json_encode($cf)); audit('Alarm-Einstellungen geändert'); break;

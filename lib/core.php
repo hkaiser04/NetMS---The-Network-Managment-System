@@ -71,6 +71,10 @@ function db(){
     $p->exec("CREATE TABLE IF NOT EXISTS images(id INTEGER PRIMARY KEY,name TEXT,ext TEXT,w INT DEFAULT 0,h INT DEFAULT 0,size INT DEFAULT 0,ver INT,created INT,by TEXT DEFAULT '')");
     $p->exec("PRAGMA user_version=12");
   }
+  if((int)$p->query("PRAGMA user_version")->fetchColumn()<13){ // v13: "Angemeldet bleiben" (Token nur als Hash gespeichert)
+    $p->exec("CREATE TABLE IF NOT EXISTS remember_tokens(id INTEGER PRIMARY KEY,user_id INT,hash TEXT UNIQUE,expires INT,created INT,ua TEXT DEFAULT '')");
+    $p->exec("PRAGMA user_version=13");
+  }
   if(!$p->query("SELECT COUNT(*) FROM maps")->fetchColumn()) $p->exec("INSERT INTO maps(id,name,parent_id,x,y) VALUES(1,'Hauptkarte',0,0,0)");
   return $p;
 }
@@ -875,3 +879,25 @@ function syscheck(){
   else{ $age=time()-$mx; $add('Poller (Hintergrundabfrage)',$age<180?'ok':'warn','letzte Abfrage vor '.($age<120?$age.' s':round($age/60).' min'),$age<180?'':'systemctl status netmon-poller.timer  (oder Browser offen halten: die Seite fragt selbst ab)'); }
   return $rows;
 }
+
+// ---- "Angemeldet bleiben": langlebiger, nur als Hash gespeicherter Token (z. B. für die Android-App) ----
+function remember_cookie($tok,$exp){ setcookie('netmon_rm',$tok,['expires'=>$exp,'path'=>'/','httponly'=>true,'samesite'=>'Lax',
+  'secure'=>(!empty($_SERVER['HTTPS'])&&$_SERVER['HTTPS']!=='off')||(($_SERVER['HTTP_X_FORWARDED_PROTO']??'')==='https')]); }
+function remember_issue($uid){
+  $tok=bin2hex(random_bytes(32)); $exp=time()+30*86400;
+  q("DELETE FROM remember_tokens WHERE expires<?",[time()]);
+  q("INSERT INTO remember_tokens(user_id,hash,expires,created,ua) VALUES(?,?,?,?,?)",[$uid,hash('sha256',$tok),$exp,time(),substr((string)($_SERVER['HTTP_USER_AGENT']??''),0,120)]);
+  remember_cookie($tok,$exp);
+}
+function remember_revoke($uid){ q("DELETE FROM remember_tokens WHERE user_id=?",[(int)$uid]); }
+function remember_logout(){ if(!empty($_COOKIE['netmon_rm'])){ q("DELETE FROM remember_tokens WHERE hash=?",[hash('sha256',(string)$_COOKIE['netmon_rm'])]); remember_cookie('',1); } }
+function auth_restore(){ // fehlt die Sitzung (z. B. nach längerer Inaktivität), meldet der Token den Benutzer wieder an
+  if(PHP_SAPI==='cli'||!empty($_SESSION['ok'])||empty($_COOKIE['netmon_rm'])) return;
+  $tok=(string)$_COOKIE['netmon_rm']; if(!preg_match('/^[0-9a-f]{64}$/',$tok)) return;
+  $r=q("SELECT t.id,t.expires,u.id AS uid,u.username FROM remember_tokens t JOIN users u ON u.id=t.user_id WHERE t.hash=? AND t.expires>?",[hash('sha256',$tok),time()])->fetch(PDO::FETCH_ASSOC);
+  if(!$r){ remember_cookie('',1); return; }
+  session_regenerate_id(true); $_SESSION=['ok'=>1,'uid'=>(int)$r['uid'],'user'=>$r['username']];
+  if((int)$r['expires']-time()<29*86400){ $exp=time()+30*86400; q("UPDATE remember_tokens SET expires=? WHERE id=?",[$exp,$r['id']]); remember_cookie($tok,$exp); } // gleitende Verlängerung, höchstens einmal pro Tag
+  audit('Anmeldung über „Angemeldet bleiben“',$r['username']);
+}
+auth_restore();

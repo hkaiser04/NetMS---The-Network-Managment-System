@@ -140,6 +140,13 @@ Hinweise: Gelesen wird auf der Seite, an der das Interface gewählt ist. Haben b
 - **Sicherheit der Uploads:** Der Dateityp wird am Inhalt geprüft (nicht am Namen). SVG-Dateien mit Skripten, Ereignis-Attributen oder Verweisen auf externe Inhalte werden abgelehnt; Auslieferung mit `nosniff` und einer restriktiven Content-Security-Policy. Uploads sind nur für Administratoren möglich; Geräte-Bilder sieht nur, wer angemeldet ist, das Logo ist öffentlich (die Anmeldeseite zeigt es).
 - Gespeichert wird in `data/branding/` und `data/images/`. Beim Backup mit sichern.
 
+## Handy, Tablet und Android-App
+
+- **Touch-Bedienung:** Tippen auf ein Gerät zeigt das Info-Fenster, langes Drücken öffnet das Menü (Verbinden, Skripte, …), mit dem Finger ziehen verschiebt Geräte und Karten (Administratoren), die Karte lässt sich scrollen und mit zwei Fingern zoomen. Auf kleinen Bildschirmen ist die Oberfläche kompakter.
+- **Angemeldet bleiben:** Auf der Anmeldeseite gibt es die Option „Angemeldet bleiben (30 Tage)“, praktisch für Handy und App, weil die normale Sitzung nach längerer Inaktivität abläuft. Der Token wird nur als SHA-256-Hash gespeichert, das Cookie ist `HttpOnly` (und bei HTTPS `Secure`). Er wird beim Abmelden, bei einer Passwortänderung (eigenes oder durch den Administrator) und beim Löschen des Benutzers widerrufen. Nur auf eigenen Geräten verwenden.
+- **Als Web-App installieren (ohne APK):** In Chrome auf Android Menü → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“. Voraussetzung ist HTTPS (z. B. Let's Encrypt über `install.sh -l`). Der Name stammt aus **Anwendung (Name, Logo)**. Ist der Server nicht erreichbar, erscheint eine Offline-Seite; Daten werden bewusst nicht zwischengespeichert.
+- **Android-App:** Die App bettet das Webinterface vollständig ein, alle Funktionen kommen also vom Server und sind nach jedem Server-Update aktuell. Installation, Zertifikate und Selbstbau stehen in `README-ANDROID.md` im Paket `netmon-android-src.zip`. Im Benutzermenü erscheinen in der App zusätzlich „App: Server wechseln“, „Seite neu laden“ und „Zertifikat-Vertrauen zurücksetzen“.
+
 ## Installation
 
 **Automatisch (Debian 12/13, Ubuntu 22.04/24.04):**
